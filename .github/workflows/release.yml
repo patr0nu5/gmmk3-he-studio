@@ -1,0 +1,51 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: Run protocol tests
+        run: dotnet run --project tests/ProtocolTests/ProtocolTests.csproj -c Release -nologo
+      - name: Publish win-x64 standalone single-file
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $outDir = "publish/win-x64"
+          dotnet publish Gmmk3HeStudio.csproj -c Release -r win-x64 --self-contained true `
+            -p:PublishSingleFile=true `
+            -p:IncludeNativeLibrariesForSelfExtract=true `
+            -p:EnableCompressionInSingleFile=true `
+            -p:DebugType=none `
+            -p:DebugSymbols=false `
+            -o $outDir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-ChildItem $outDir -Filter *.pdb | Remove-Item -Force
+          Remove-Item "$outDir/web.config" -Force -ErrorAction SilentlyContinue
+          Copy-Item README.md $outDir/README.md
+          Copy-Item LICENSE $outDir/LICENSE
+          $zipName = "gmmk3-he-studio-win-x64-$tag.zip"
+          Compress-Archive -Path "$outDir/*" -DestinationPath $zipName -Force
+          $hash = (Get-FileHash $zipName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Set-Content -Path SHA256SUMS.txt -Encoding ascii
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $zipName = "gmmk3-he-studio-win-x64-$tag.zip"
+          gh release create $tag $zipName SHA256SUMS.txt `
+            --title "GMMK 3 HE Studio $tag" `
+            --notes "Standalone Windows x64 build for Glorious GMMK 3 HE 100% Wired ANSI (no .NET install required). Unzip and run Gmmk3HeStudio.exe."

@@ -1,0 +1,362 @@
+using System.Text.RegularExpressions;
+using Gmmk3HeStudio;
+
+int passed = 0;
+int failed = 0;
+
+void AssertEq<T>(T expected, T actual, string name)
+{
+    if (EqualityComparer<T>.Default.Equals(expected, actual))
+    {
+        passed++;
+    }
+    else
+    {
+        failed++;
+        Console.Error.WriteLine($"FAIL [{name}]: expected={expected}, actual={actual}");
+    }
+}
+
+{
+    byte[] p = Protocol.BuildSetCustomActuationMode();
+    AssertEq(65, p.Length, "0x1D len");
+    AssertEq((byte)0, p[0], "0x1D reportId");
+    AssertEq((byte)29, p[1], "0x1D op");
+    AssertEq((byte)3, p[2], "0x1D mode");
+    AssertEq((byte)0xDF, p[8], "0x1D checksum");
+}
+
+{
+    byte[] p = Protocol.BuildActuationReport(0, 0, false, 0, 2.0, false, 0.2, 0.3, 3.7);
+    AssertEq(65, p.Length, "Global 0x1A len");
+    AssertEq((byte)26, p[1], "Global op");
+    AssertEq((byte)0, p[2], "Global packed P0/L0");
+    AssertEq((byte)0, p[4], "Global RT off");
+    AssertEq((byte)19, p[5], "Global 2.0mm travel=19");
+    AssertEq((byte)1, p[6], "Global flag=1");
+    AssertEq((byte)0, p[7], "Global key=0");
+    AssertEq((byte)0xD1, p[8], "Global checksum");
+    AssertEq((byte)19, p[9], "Global travel echo=19");
+    AssertEq((byte)36, p[26], "Global deadzone 3.7mm=36");
+}
+
+{
+    byte[] p = Protocol.BuildActuationReport(0, 0, true, Protocol.PhysicalKeyMap["KeyW"], 0.7, true, 0.1, 0.3, null);
+    AssertEq((byte)128, p[4], "KeyW RT on=128");
+    AssertEq((byte)6, p[5], "KeyW 0.7mm=6");
+    AssertEq((byte)0, p[6], "KeyW perKey flag=0");
+    AssertEq((byte)14, p[7], "KeyW phys=14");
+    AssertEq((byte)0x51, p[8], "KeyW checksum");
+    AssertEq((byte)6, p[9], "KeyW travel echo=6");
+    AssertEq((byte)1, p[10], "KeyW rtPress 0.1mm=1");
+    AssertEq((byte)2, p[11], "KeyW rtRelease 0.3mm=2");
+    AssertEq((byte)40, p[26], "KeyW default deadzone=40");
+}
+
+{
+    var (mainLed, sideLed) = Protocol.BuildBaseLightingReports(new BaseLightingConfig
+    {
+        Effect = "NormallyOn",
+        Multicolor = false,
+        Color = "#FFFFFF",
+        Brightness = 80,
+        Speed = 50
+    });
+    AssertEq(65, mainLed.Length, "Base main len");
+    AssertEq((byte)7, mainLed[1], "Base main op=7");
+    AssertEq((byte)7, mainLed[2], "Base NormallyOn eff=7");
+    AssertEq((byte)10, mainLed[3], "Base speed 50%=10");
+    AssertEq((byte)16, mainLed[4], "Base bri 80%=16");
+    AssertEq((byte)9, mainLed[5], "Base Customize=9");
+    AssertEq((byte)255, mainLed[6], "Base R=255");
+    AssertEq((byte)255, mainLed[7], "Base G=255");
+    AssertEq((byte)255, mainLed[8], "Base B=255");
+    AssertEq(Protocol.CalculateChecksum(mainLed.AsSpan(1, 8)), mainLed[9], "Base main chk at [9]");
+    AssertEq((byte)8, sideLed[1], "Base side op=8");
+    AssertEq(Protocol.CalculateChecksum(sideLed.AsSpan(1, 8)), sideLed[9], "Base side chk at [9]");
+}
+
+{
+    var (colors, modes) = Protocol.BuildPerKeyLightingReports(new PerKeyLightingConfig
+    {
+        Keys = [
+            new PerKeyLedEntry { Key = "KeyW", Color = "#112233", Breathing = false },
+            new PerKeyLedEntry { Key = "Badge", Color = "#4F036A", Breathing = true }
+        ]
+    });
+    AssertEq(9, colors.Count, "PerKey 9 color pages");
+    AssertEq(3, modes.Count, "PerKey 3 mode pages");
+    AssertEq((byte)0x11, colors[0][9 + 42], "KeyW R");
+    AssertEq((byte)0x22, colors[0][9 + 43], "KeyW G");
+    AssertEq((byte)0x33, colors[0][9 + 44], "KeyW B");
+    AssertEq((byte)1, modes[0][9 + 14], "KeyW static mode=1");
+    AssertEq((byte)0x4F, colors[8][9 + 26], "Badge R");
+    AssertEq((byte)0x03, colors[8][9 + 27], "Badge G");
+    AssertEq((byte)0x6A, colors[8][9 + 28], "Badge B");
+    AssertEq((byte)2, modes[2][9 + 46], "Badge breathing mode=2");
+}
+
+{
+    byte[] c1 = Protocol.BuildCalibration(1);
+    byte[] c2 = Protocol.BuildCalibration(2);
+    byte[] c3 = Protocol.BuildCalibration(3);
+    byte[] c4 = Protocol.BuildCalibration(4);
+    AssertEq(65, c1.Length, "Cal1 len=65");
+    AssertEq((byte)28, c1[1], "Cal1 op=28"); AssertEq((byte)1, c1[2], "Cal1 val=1");
+    AssertEq((byte)28, c2[1], "Cal2 op=28"); AssertEq((byte)0, c2[2], "Cal2 val=0");
+    AssertEq((byte)30, c3[1], "Cal3 op=30"); AssertEq((byte)1, c3[2], "Cal3 val=1");
+    AssertEq((byte)30, c4[1], "Cal4 op=30"); AssertEq((byte)0, c4[2], "Cal4 val=0");
+}
+
+{
+    byte[] code4 = Protocol.EncodeDeviceKeyCode("KeyC", "ControlLeft");
+    AssertEq((byte)0, code4[0], "Remap b0");
+    AssertEq((byte)224, code4[1], "Remap mod=LCtrl");
+    AssertEq((byte)6, code4[2], "Remap key=KeyC");
+    AssertEq((byte)0, code4[3], "Remap b3");
+
+    byte[] ks = Protocol.BuildSetKeystroke(0, 1, 9, code4, 0);
+    AssertEq((byte)19, ks[1], "Keystroke op=19");
+    AssertEq((byte)9, ks[3], "Keystroke phys=9");
+    AssertEq((byte)1, ks[4], "Keystroke layer=1");
+    AssertEq((byte)224, ks[10], "Keystroke payload mod");
+
+    byte[] mt = Protocol.BuildModTapMagnetism(0, 0, 3, 200);
+    AssertEq((byte)3, mt[4], "ModTap mode=3");
+    AssertEq((byte)20, mt[17], "ModTap 200ms=20");
+
+    byte[] tg = Protocol.BuildToggleMagnetism(0, 0, 4, 1);
+    AssertEq((byte)5, tg[4], "Toggle mode=5");
+
+    byte[] dks = Protocol.BuildDksMagnetism(0, 0, 14, new DksBinding
+    {
+        TriggerKey = "KeyW",
+        StageOneMm = 1.0,
+        StageOnePress = new DksPointAction { Key = "KeyW", Continuous = true },
+        StageTwoPress = new DksPointAction { Key = "ShiftLeft", Continuous = false }
+    });
+    AssertEq((byte)2, dks[4], "DKS mode=2");
+    AssertEq((byte)9, dks[12], "DKS stage1 1.0mm=9");
+    AssertEq((byte)2, dks[13], "DKS s1p continuous=2");
+    AssertEq((byte)4, dks[14], "DKS s2p tap=1<<2=4");
+}
+
+{
+    var (pr, ly) = Protocol.ParseProfileIndexResponse([0x00, 0x85, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x77]);
+    AssertEq(1, pr, "Parse profile=1");
+    AssertEq(2, ly, "Parse layer=2");
+    AssertEq("KBv103", Protocol.ParseFwVersionResponse([0x00, 0xF0, 0x03, 0x01]), "Parse KBv103");
+}
+
+{
+    var (dimColors, _) = Protocol.BuildPerKeyLightingReports(new PerKeyLightingConfig
+    {
+        Brightness = 50,
+        Keys = [new PerKeyLedEntry { Key = "KeyW", Color = "#C86432", Breathing = false }]
+    });
+    AssertEq((byte)100, dimColors[0][9 + 42], "50% bri KeyW R=100");
+    AssertEq((byte)50, dimColors[0][9 + 43], "50% bri KeyW G=50");
+    AssertEq((byte)25, dimColors[0][9 + 44], "50% bri KeyW B=25");
+
+    AssertEq("#FFFFFF", Protocol.SanitizeHexColor("not-a-color", "#FFFFFF"), "Sanitize bad hex");
+    AssertEq("#AABBCC", Protocol.SanitizeHexColor("aabbcc"), "Sanitize lowercase hex");
+
+    var dirty = new StudioData
+    {
+        ActiveProfileIndex = 99,
+        Profiles =
+        [
+            new KeyboardProfile
+            {
+                Index = 0,
+                Name = "   ",
+                ActiveLayerIndex = -5,
+                BaseLighting = new BaseLightingConfig { Effect = "InvalidEffect", Color = "bad", Brightness = 200, Speed = -10 },
+                PerKeyLighting = new PerKeyLightingConfig
+                {
+                    Brightness = 150,
+                    Keys = [
+                        new PerKeyLedEntry { Key = "KeyW", Color = "ff00aa" },
+                        new PerKeyLedEntry { Key = "FakeKey", Color = "#111111" }
+                    ]
+                },
+                Layers =
+                [
+                    new KeyboardLayer
+                    {
+                        Index = 0,
+                        PollingRateHz = 9999,
+                        DebounceMs = 50,
+                        Actuation = new ActuationConfig
+                        {
+                            DeadzoneMm = 9.0,
+                            Global = new GlobalActuationConfig { PressMm = 0.0, RtPressMm = 5.0, RtReleaseMm = -1.0 },
+                            PerKey = [new PerKeyActuationConfig { Key = "FakeKey", PressMm = 1.0 }, new PerKeyActuationConfig { Key = "KeyW", PressMm = 0.05 }]
+                        }
+                    }
+                ]
+            }
+        ]
+    };
+    Protocol.SanitizeStudioData(dirty);
+    AssertEq(2, dirty.ActiveProfileIndex, "Clamp ActiveProfileIndex");
+    AssertEq("Profile 1", dirty.Profiles[0].Name, "Default empty profile name");
+    AssertEq("NormallyOn", dirty.Profiles[0].BaseLighting.Effect, "Sanitize invalid effect");
+    AssertEq("#E6EDF7", dirty.Profiles[0].BaseLighting.Color, "Sanitize invalid base color");
+    AssertEq(100, dirty.Profiles[0].BaseLighting.Brightness, "Clamp base brightness");
+    AssertEq(1, dirty.Profiles[0].PerKeyLighting.Keys.Count, "Drop invalid lighting key");
+    AssertEq("#FF00AA", dirty.Profiles[0].PerKeyLighting.Keys[0].Color, "Normalize per-key color");
+    AssertEq(1000, dirty.Profiles[0].Layers[0].PollingRateHz, "Sanitize polling rate");
+    AssertEq(20, dirty.Profiles[0].Layers[0].DebounceMs, "Clamp debounce");
+    AssertEq(0.1, dirty.Profiles[0].Layers[0].Actuation.Global.PressMm, "Clamp global press min");
+    AssertEq(1, dirty.Profiles[0].Layers[0].Actuation.PerKey.Count, "Drop invalid actuation key");
+    AssertEq(0.1, dirty.Profiles[0].Layers[0].Actuation.PerKey[0].PressMm, "Clamp per-key press min");
+
+    dirty.Profiles[0].Layers[0].Keybindings.ModTaps = [
+        new ModTapBinding { TriggerKey = "KeyW", TapKey = "KeyW", HoldKey = "BadKey", HoldTimeoutMs = 9999 }
+    ];
+    dirty.Profiles[0].Layers[0].Keybindings.Dks = [
+        new DksBinding
+        {
+            TriggerKey = "KeyA",
+            StageOneMm = 5.0,
+            StageOnePress = new DksPointAction { Key = "BadKey" },
+            StageTwoPress = new DksPointAction { Key = "KeyB", Continuous = true }
+        }
+    ];
+    dirty.Profiles[0].Layers[0].Keybindings.Toggles = [
+        new ToggleBinding { TriggerKey = "Fn", ToggleKey = "KeyC" }
+    ];
+    Protocol.SanitizeStudioData(dirty);
+    AssertEq("KeyW", dirty.Profiles[0].Layers[0].Keybindings.ModTaps[0].HoldKey, "Fallback invalid ModTap HoldKey");
+    AssertEq(1000, dirty.Profiles[0].Layers[0].Keybindings.ModTaps[0].HoldTimeoutMs, "Clamp ModTap timeout");
+    AssertEq((DksPointAction?)null, dirty.Profiles[0].Layers[0].Keybindings.Dks[0].StageOnePress, "Strip invalid DKS point");
+    AssertEq("KeyB", dirty.Profiles[0].Layers[0].Keybindings.Dks[0].StageTwoPress?.Key, "Keep valid DKS point");
+    AssertEq(0, dirty.Profiles[0].Layers[0].Keybindings.Toggles.Count, "Reject Fn toggle trigger");
+}
+
+{
+    string layoutPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "wwwroot", "keyboard-layout.js"));
+    string js = File.ReadAllText(layoutPath);
+    foreach (Match m in Regex.Matches(js, @"\{\s*id:\s*""([^""]+)""([^}]*)\}"))
+    {
+        string id = m.Groups[1].Value;
+        string rest = m.Groups[2].Value;
+        if (rest.Contains("decor:")) continue;
+        if (rest.Contains("x:"))
+        {
+            AssertEq(true, Protocol.PhysicalKeyMap.ContainsKey(id), $"Layout key {id} in PhysicalKeyMap");
+        }
+        if (id != "Fn" && id != "")
+        {
+            AssertEq(true, Protocol.HidKeyCodeMap.ContainsKey(id), $"Key {id} in HidKeyCodeMap");
+        }
+    }
+}
+
+{
+    byte[] getBase = Protocol.BuildGetBaseLighting(0x87);
+    AssertEq(65, getBase.Length, "GetBaseLED length");
+    AssertEq((byte)0x87, getBase[1], "GetBaseLED op");
+    AssertEq((byte)0x78, getBase[8], "GetBaseLED checksum");
+
+    byte[] getSide = Protocol.BuildGetBaseLighting(0x88);
+    AssertEq((byte)0x88, getSide[1], "GetSideLED op");
+    AssertEq((byte)0x77, getSide[8], "GetSideLED checksum");
+
+    var parsedBase = Protocol.ParseBaseLightingResponse(0x87, [0x00, 0x87, 0x07, 0x0A, 0x14, 0x09, 0xB4, 0xB4, 0xB4]);
+    AssertEq("NormallyOn", parsedBase?.Effect, "Parse 0x87 effect");
+    AssertEq("#B4B4B4", parsedBase?.Color, "Parse 0x87 color");
+    AssertEq(100, parsedBase?.Brightness, "Parse 0x87 brightness");
+    AssertEq(50, parsedBase?.Speed, "Parse 0x87 speed");
+    AssertEq(false, parsedBase?.Multicolor, "Parse 0x87 single-color");
+
+    var parsedSide = Protocol.ParseBaseLightingResponse(0x88, [0x00, 0x88, 0x07, 0x0A, 0x14, 0x09, 0xFF, 0xFF, 0xFF]);
+    AssertEq("#FFFFFF", parsedSide?.Color, "Parse 0x88 side color");
+
+    var parsedRainbow = Protocol.ParseBaseLightingResponse(0x87, [0x00, 0x87, 0x01, 0x00, 0x10, 0x08, 0xFF, 0x00, 0x00]);
+    AssertEq("GloriousMode", parsedRainbow?.Effect, "Parse 0x87 rainbow effect");
+    AssertEq(true, parsedRainbow?.Multicolor, "Parse 0x87 multicolor=true");
+    AssertEq(100, parsedRainbow?.Speed, "Parse 0x87 speed=100%");
+    AssertEq(80, parsedRainbow?.Brightness, "Parse 0x87 brightness=80%");
+
+    AssertEq((BaseLightingConfig?)null, Protocol.ParseBaseLightingResponse(0x87, [0x00, 0x87, 0, 0, 0, 0, 0, 0, 0x78]), "Reject 0x87 raw echo");
+
+    byte[] getMode = Protocol.BuildGetActuationMode();
+    AssertEq((byte)0x9D, getMode[1], "GetMagMode op");
+    AssertEq((byte)0x62, getMode[8], "GetMagMode checksum");
+
+    var modeCustom = Protocol.ParseActuationModeResponse([0x00, 0x9D, 0x03, 0, 0, 0, 0, 0, 0]);
+    AssertEq(3, modeCustom?.ModeCode, "Parse 0x9D Custom code");
+    AssertEq("Custom", modeCustom?.ModeName, "Parse 0x9D Custom name");
+
+    var modeComfort = Protocol.ParseActuationModeResponse([0x00, 0x9D, 0x00, 0, 0, 0, 0, 0, 0]);
+    AssertEq("Comfort", modeComfort?.ModeName, "Parse 0x9D Comfort name");
+
+    AssertEq(((int, string)?)null, Protocol.ParseActuationModeResponse([0x00, 0x9D, 0, 0, 0, 0, 0, 0, 0x62]), "Reject 0x9D raw echo");
+}
+
+{
+    string coreProfiles = """
+    {
+      "profiles": [
+        {
+          "id": "p-two",
+          "order": 1,
+          "activeLayerIndex": 0,
+          "presetLightingRecord": { "effectIdentifier": "GloriousMode", "colors": [[255,0,0,100]], "multicolorMode": true, "speed": 50, "brightness": 90 },
+          "perKeyLightingRecord": { "brightness": 80, "keyLightingRecords": [] },
+          "layers": { "0": { "pollingRate": 1000, "inputLatency": 4, "HEProperties": { "actuationDeadzoneValue": 3.7, "globalActuationState": { "actuationPressValue": 2.0 }, "perKeyAcutationStates": [] } } }
+        },
+        {
+          "id": "p-one",
+          "order": 0,
+          "activeLayerIndex": 1,
+          "presetLightingRecord": { "effectIdentifier": "NormallyOn", "colors": [[180,180,180,100]], "multicolorMode": false, "speed": 45, "brightness": 100 },
+          "perKeyLightingRecord": { "brightness": 70, "keyLightingRecords": [{ "keyIdentifier": "KeyW", "color": [255, 59, 48, 100], "breathing": true }] },
+          "layers": {
+            "0": {
+              "pollingRate": 8000,
+              "inputLatency": 2,
+              "HEProperties": {
+                "actuationDeadzoneValue": 3.8,
+                "globalActuationState": { "actuationPressValue": 2.0, "rapidTriggerEnabled": false, "rapidTriggerPressValue": 0.2, "rapidTriggerReleaseValue": 0.3 },
+                "perKeyAcutationStates": [
+                  { "keyIdentifier": "KeyW", "actuationPressValue": 0.658, "rapidTriggerEnabled": true, "rapidTriggerPressValue": 0.1, "rapidTriggerReleaseValue": 0.3 }
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+    """;
+    string coreDevices = """
+    {
+      "deviceInstances": [
+        {
+          "productId": "GMMK3HE100WiredANSI",
+          "currentDeviceProfileId": "p-one",
+          "iterableProfileIds": ["p-one", "p-two"]
+        }
+      ]
+    }
+    """;
+    var res = CoreImporter.ImportFromJson(coreProfiles, coreDevices);
+    AssertEq(true, res.Success, "CORE import success");
+    AssertEq(2, res.ProfilesImported, "CORE import profile count");
+    AssertEq(0, res.Data?.ActiveProfileIndex, "CORE active profile from Devices.json");
+    AssertEq(1, res.Data?.Profiles[0].ActiveLayerIndex, "CORE active layer index");
+    AssertEq("#B4B4B4", res.Data?.Profiles[0].BaseLighting.Color, "CORE base LED RGB->Hex");
+    AssertEq(70, res.Data?.Profiles[0].PerKeyLighting.Brightness, "CORE per-key brightness");
+    AssertEq(1, res.Data?.Profiles[0].PerKeyLighting.Keys.Count, "CORE per-key LED count");
+    AssertEq("#FF3B30", res.Data?.Profiles[0].PerKeyLighting.Keys[0].Color, "CORE per-key KeyW color");
+    AssertEq(true, res.Data?.Profiles[0].PerKeyLighting.Keys[0].Breathing, "CORE per-key KeyW breathing");
+    AssertEq(8000, res.Data?.Profiles[0].Layers[0].PollingRateHz, "CORE polling rate");
+    AssertEq(0.7, res.Data?.Profiles[0].Layers[0].Actuation.PerKey[0].PressMm, "CORE 0.658 rounds to 0.7mm");
+    AssertEq(true, res.Data?.Profiles[0].Layers[0].Actuation.PerKey[0].RapidTrigger, "CORE KeyW RT enabled");
+    AssertEq("GloriousMode", res.Data?.Profiles[1].BaseLighting.Effect, "CORE profile 2 order preserved");
+}
+
+Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");
+return failed == 0 ? 0 : 1;

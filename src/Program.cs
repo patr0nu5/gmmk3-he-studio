@@ -1,0 +1,554 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Text.Json;
+using Gmmk3HeStudio;
+
+[assembly: SupportedOSPlatform("windows")]
+
+const int DefaultPort = 48271;
+int port = DefaultPort;
+bool openBrowser = !args.Contains("--no-open", StringComparer.OrdinalIgnoreCase);
+for (int i = 0; i < args.Length - 1; i++)
+{
+    if (args[i].Equals("--port", StringComparison.OrdinalIgnoreCase) && int.TryParse(args[i + 1], out int parsed) && parsed is >= 1 and <= 65535)
+    {
+        port = parsed;
+    }
+}
+
+static string ResolveContentRoot()
+{
+    string dir = AppContext.BaseDirectory;
+    for (int i = 0; i < 6; i++)
+    {
+        if (Directory.Exists(Path.Combine(dir, "wwwroot"))) return dir;
+        var parent = Directory.GetParent(dir);
+        if (parent is null) break;
+        dir = parent.FullName;
+    }
+    return Directory.GetCurrentDirectory();
+}
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    ContentRootPath = ResolveContentRoot()
+});
+
+string url = $"http://127.0.0.1:{port}";
+builder.WebHost.UseUrls(url);
+builder.Logging.SetMinimumLevel(LogLevel.Warning);
+
+builder.Services.AddSingleton<EventBus>();
+builder.Services.AddSingleton<ProfileStore>();
+builder.Services.AddSingleton<HidTransport>();
+builder.Services.AddSingleton<RawInputMonitor>();
+builder.Services.ConfigureHttpJsonOptions(opts =>
+{
+    opts.SerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
+});
+
+var app = builder.Build();
+
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+    }
+});
+
+app.Use(async (ctx, next) =>
+{
+    if (ctx.Request.Path.StartsWithSegments("/api") &&
+        !HttpMethods.IsGet(ctx.Request.Method) &&
+        !HttpMethods.IsHead(ctx.Request.Method))
+    {
+        static bool IsAllowedOrigin(string? value, int p)
+        {
+            if (string.IsNullOrEmpty(value)) return true;
+            if (!Uri.TryCreate(value, UriKind.Absolute, out var uri)) return false;
+            return uri.Scheme == "http" && (uri.Host == "127.0.0.1" || uri.Host == "localhost") && uri.Port == p;
+        }
+
+        string? origin = ctx.Request.Headers.Origin.FirstOrDefault();
+        string? referer = ctx.Request.Headers.Referer.FirstOrDefault();
+        if (!IsAllowedOrigin(origin, port) || (string.IsNullOrEmpty(origin) && !IsAllowedOrigin(referer, port)))
+        {
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+            await ctx.Response.WriteAsJsonAsync(new ApplyResultDto { Success = false, Message = "Cross-origin API writes are forbidden." });
+            return;
+        }
+    }
+    await next();
+});
+
+var jsonOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+
+app.MapGet("/api/status", async (HidTransport hid, RawInputMonitor raw, bool? fw, bool? flash, CancellationToken ct) =>
+{
+    var status = await hid.GetStatusAsync(queryFirmware: fw ?? true, queryFlash: flash ?? true, ct);
+    status.RawPollingActive = raw.IsActive;
+    return Results.Ok(status);
+});
+
+app.MapPost("/api/hardware/sync", async (HidTransport hid, RawInputMonitor raw, ProfileStore store, EventBus bus, CancellationToken ct) =>
+{
+    var status = await hid.GetStatusAsync(queryFirmware: true, queryFlash: true, ct);
+    status.RawPollingActive = raw.IsActive;
+    if (!status.Connected || status.FlashState is null)
+    {
+        return Results.Ok(new HardwareSyncResultDto
+        {
+            Success = false,
+            Message = status.Error ?? "Keyboard not connected; showing saved local profile.",
+            Status = status,
+            Data = store.Load()
+        });
+    }
+
+    var flash = status.FlashState;
+    var updated = store.Update(data =>
+    {
+        int p = Math.Clamp(flash.ProfileIndex ?? data.ActiveProfileIndex, 0, 2);
+        int l = Math.Clamp(flash.LayerIndex ?? data.Profiles[p].ActiveLayerIndex, 0, 2);
+        data.ActiveProfileIndex = p;
+        data.Profiles[p].ActiveLayerIndex = l;
+
+        if (flash.BaseLighting is not null)
+        {
+            data.Profiles[p].BaseLighting = new BaseLightingConfig
+            {
+                Effect = flash.BaseLighting.Effect,
+                Multicolor = flash.BaseLighting.Multicolor,
+                Color = flash.BaseLighting.Color,
+                Brightness = flash.BaseLighting.Brightness,
+                Speed = flash.BaseLighting.Speed
+            };
+        }
+
+        if (flash.UsbPollingRateHz is int hz && Protocol.PollingRateMap.ContainsKey(hz))
+        {
+            data.Profiles[p].Layers[l].PollingRateHz = hz;
+        }
+    });
+
+    var parts = new List<string>
+    {
+        $"Slot P{(flash.ProfileIndex ?? 0) + 1}/L{(flash.LayerIndex ?? 0) + 1}"
+    };
+    if (flash.ActuationModeName is not null)
+        parts.Add($"Actuation={flash.ActuationModeName}");
+    if (flash.BaseLighting is not null)
+        parts.Add($"LED={flash.BaseLighting.Effect} {flash.BaseLighting.Color} ({flash.BaseLighting.Brightness}%)");
+    if (flash.UsbPollingRateHz is int pHz)
+        parts.Add($"USB={pHz}Hz");
+
+    string summary = $"Synced from onboard flash: {string.Join(", ", parts)}.";
+    bus.Log(summary);
+
+    return Results.Ok(new HardwareSyncResultDto
+    {
+        Success = true,
+        Message = summary,
+        Status = status,
+        Data = updated
+    });
+});
+
+app.MapGet("/api/polling", (RawInputMonitor raw) => Results.Ok(raw.GetSnapshot()));
+app.MapPost("/api/polling/start", (RawInputMonitor raw) => Results.Ok(raw.Start()));
+app.MapPost("/api/polling/stop", (RawInputMonitor raw) => Results.Ok(raw.Stop()));
+app.MapPost("/api/polling/reset", (RawInputMonitor raw) => Results.Ok(raw.Reset()));
+
+app.MapGet("/api/profiles", (ProfileStore store) =>
+{
+    return Results.Ok(store.Load());
+});
+
+app.MapPut("/api/profiles", (StudioData data, ProfileStore store) =>
+{
+    return Results.Ok(store.Save(data));
+});
+
+app.MapGet("/api/export", (ProfileStore store) =>
+{
+    var data = store.Load();
+    byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(data, new JsonSerializerOptions
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    });
+    return Results.File(bytes, "application/json", "gmmk3-he-studio-profiles.json");
+});
+
+app.MapPost("/api/import", async (HttpRequest req, ProfileStore store) =>
+{
+    if (req.ContentLength is > 5 * 1024 * 1024)
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = "Import JSON exceeds 5 MB limit." });
+
+    using var reader = new StreamReader(req.Body);
+    string raw = await reader.ReadToEndAsync();
+    if (raw.Length > 5 * 1024 * 1024)
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = "Import JSON exceeds 5 MB limit." });
+    if (string.IsNullOrWhiteSpace(raw))
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = "Empty JSON payload." });
+
+    try
+    {
+        using var doc = JsonDocument.Parse(raw);
+        if (CoreImporter.LooksLikeCoreProfilesJson(doc.RootElement))
+        {
+            var coreRes = CoreImporter.ImportFromJson(raw);
+            if (!coreRes.Success || coreRes.Data is null)
+                return Results.BadRequest(new ApplyResultDto { Success = false, Message = coreRes.Message });
+            return Results.Ok(store.Save(coreRes.Data));
+        }
+
+        var data = JsonSerializer.Deserialize<StudioData>(raw, jsonOpts);
+        if (data?.Profiles is null || data.Profiles.Count == 0 || data.Profiles.Count > 3)
+        {
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = "Invalid profile JSON: expected 1 to 3 profiles." });
+        }
+        return Results.Ok(store.Save(data));
+    }
+    catch (Exception ex)
+    {
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Invalid JSON: {ex.Message}" });
+    }
+});
+
+app.MapPost("/api/import/core", (ProfileStore store, EventBus bus) =>
+{
+    var imported = CoreImporter.ImportFromDefaultDatastore();
+    if (!imported.Success || imported.Data is null)
+    {
+        return Results.BadRequest(imported);
+    }
+
+    imported.Data = store.Save(imported.Data);
+    bus.Log(imported.Message);
+    return Results.Ok(imported);
+});
+
+app.MapGet("/api/logs", (EventBus bus) => Results.Ok(bus.GetRecentLogs()));
+
+app.MapPost("/api/profile/activate", async (ActivateProfileRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    int p = Math.Clamp(req.ProfileIndex, 0, 2);
+    int l = Math.Clamp(req.LayerIndex, 0, 2);
+
+    var steps = new List<(byte[], int, string)>
+    {
+        (Protocol.BuildSetProfileIndex(p, l), Protocol.DefaultDelayMs, $"Activate Profile {p + 1} / Layer {l + 1}")
+    };
+
+    var res = await hid.ExecuteBatchAsync("Switch Profile/Layer", steps, 0, ct);
+    if (res.Success)
+    {
+        store.Update(data =>
+        {
+            data.ActiveProfileIndex = p;
+            data.Profiles[p].ActiveLayerIndex = l;
+        });
+    }
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/apply/actuation", async (StudioData data, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    store.Save(data);
+    int p = Math.Clamp(data.ActiveProfileIndex, 0, 2);
+    var prof = data.Profiles[p];
+    int l = Math.Clamp(prof.ActiveLayerIndex, 0, 2);
+    var act = prof.Layers[l].Actuation;
+
+    var steps = new List<(byte[], int, string)>
+    {
+        (Protocol.BuildSetCustomActuationMode(), Protocol.DefaultDelayMs, "Set Custom Actuation Mode (0x1D)"),
+        (Protocol.BuildActuationReport(
+            p, l, isPerKey: false, physicalKey: 0,
+            act.Global.PressMm, act.Global.RapidTrigger,
+            act.Global.RtPressMm, act.Global.RtReleaseMm,
+            act.DeadzoneMm
+        ), Protocol.DefaultDelayMs, $"Global Actuation {act.Global.PressMm:0.0}mm RT={(act.Global.RapidTrigger ? "ON" : "OFF")}")
+    };
+
+    foreach (var k in act.PerKey)
+    {
+        if (!Protocol.PhysicalKeyMap.TryGetValue(k.Key, out byte phys))
+        {
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key: {k.Key}" });
+        }
+        steps.Add((
+            Protocol.BuildActuationReport(
+                p, l, isPerKey: true, physicalKey: phys,
+                k.PressMm, k.RapidTrigger, k.RtPressMm, k.RtReleaseMm, null
+            ),
+            Protocol.DefaultDelayMs,
+            $"Per-Key {k.Key} (#{phys}) {k.PressMm:0.0}mm RT={(k.RapidTrigger ? $"{k.RtPressMm:0.0}/{k.RtReleaseMm:0.0}" : "OFF")}"
+        ));
+    }
+
+    var res = await hid.ExecuteBatchAsync("Flash Actuation", steps, 0, ct);
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/apply/lighting", async (StudioData data, bool? baseOnly, bool? perKeyOnly, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    store.Save(data);
+    int p = Math.Clamp(data.ActiveProfileIndex, 0, 2);
+    var prof = data.Profiles[p];
+
+    bool doBase = perKeyOnly != true;
+    bool doPerKey = baseOnly != true;
+    var steps = new List<(byte[], int, string)>();
+
+    if (doBase)
+    {
+        var (mainLed, sideLed) = Protocol.BuildBaseLightingReports(prof.BaseLighting);
+        steps.Add((mainLed, Protocol.DefaultDelayMs, $"Base Lighting ({prof.BaseLighting.Effect} {prof.BaseLighting.Color})"));
+        steps.Add((sideLed, Protocol.DefaultDelayMs, $"Side LED Sync ({prof.BaseLighting.Effect} {prof.BaseLighting.Color})"));
+    }
+
+    if (doPerKey)
+    {
+        var (colorPages, modePages) = Protocol.BuildPerKeyLightingReports(prof.PerKeyLighting);
+        for (int i = 0; i < colorPages.Count; i++)
+        {
+            steps.Add((colorPages[i], Protocol.PerKeyColorDelayMs, $"Per-Key Color Page {i + 1}/9"));
+        }
+        for (int i = 0; i < modePages.Count; i++)
+        {
+            steps.Add((modePages[i], Protocol.PerKeyModeDelayMs, $"Per-Key Mode Page {i + 1}/3"));
+        }
+    }
+
+    int initDelay = doPerKey && !doBase ? Protocol.PerKeyInitialDelayMs : 0;
+    var res = await hid.ExecuteBatchAsync("Flash Lighting", steps, initDelay, ct);
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    store.Save(data);
+    int p = Math.Clamp(data.ActiveProfileIndex, 0, 2);
+    var prof = data.Profiles[p];
+    int l = Math.Clamp(prof.ActiveLayerIndex, 0, 2);
+    var kb = prof.Layers[l].Keybindings;
+
+    var steps = new List<(byte[], int, string)>();
+    byte[] zero4 = [0, 0, 0, 0];
+
+    foreach (var r in kb.Remaps)
+    {
+        if (!Protocol.PhysicalKeyMap.TryGetValue(r.SourceKey, out byte phys))
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown remap source key: {r.SourceKey}" });
+        byte[] code4 = Protocol.EncodeDeviceKeyCode(r.TargetKey, r.Modifier1, r.Modifier2);
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, code4, 0), Protocol.DefaultDelayMs, $"Remap {r.SourceKey} -> {r.TargetKey}"));
+    }
+
+    foreach (var mt in kb.ModTaps)
+    {
+        if (!Protocol.PhysicalKeyMap.TryGetValue(mt.TriggerKey, out byte phys))
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown Mod-Tap key: {mt.TriggerKey}" });
+        byte[] hold4 = Protocol.EncodeDeviceKeyCode(string.IsNullOrEmpty(mt.HoldKey) ? mt.TriggerKey : mt.HoldKey);
+        byte[] tap4 = Protocol.EncodeDeviceKeyCode(mt.TapKey);
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, hold4, 0), Protocol.ComplexKeystrokeDelayMs, $"Mod-Tap {mt.TriggerKey} hold={mt.HoldKey}"));
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, tap4, 1), Protocol.ComplexKeystrokeDelayMs, $"Mod-Tap {mt.TriggerKey} tap={mt.TapKey}"));
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, zero4, 2), Protocol.ComplexKeystrokeDelayMs, $"Mod-Tap {mt.TriggerKey} slot2"));
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, zero4, 3), Protocol.ComplexKeystrokeDelayMs, $"Mod-Tap {mt.TriggerKey} slot3"));
+        steps.Add((Protocol.BuildModTapMagnetism(p, l, phys, mt.HoldTimeoutMs), Protocol.DefaultDelayMs, $"Mod-Tap {mt.TriggerKey} enable ({mt.HoldTimeoutMs}ms)"));
+    }
+
+    foreach (var tg in kb.Toggles)
+    {
+        if (!Protocol.PhysicalKeyMap.TryGetValue(tg.TriggerKey, out byte phys))
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown Toggle key: {tg.TriggerKey}" });
+        byte[] tog4 = Protocol.EncodeDeviceKeyCode(tg.ToggleKey);
+        byte[] base4 = Protocol.EncodeDeviceKeyCode(tg.TriggerKey);
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, tog4, 0), Protocol.ComplexKeystrokeDelayMs, $"Toggle {tg.TriggerKey} action={tg.ToggleKey}"));
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, base4, 1), Protocol.ComplexKeystrokeDelayMs, $"Toggle {tg.TriggerKey} base"));
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, zero4, 2), Protocol.ComplexKeystrokeDelayMs, $"Toggle {tg.TriggerKey} slot2"));
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, zero4, 3), Protocol.ComplexKeystrokeDelayMs, $"Toggle {tg.TriggerKey} slot3"));
+        steps.Add((Protocol.BuildToggleMagnetism(p, l, phys, tg.ToggleType), Protocol.DefaultDelayMs, $"Toggle {tg.TriggerKey} enable"));
+    }
+
+    foreach (var dks in kb.Dks)
+    {
+        if (!Protocol.PhysicalKeyMap.TryGetValue(dks.TriggerKey, out byte phys))
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown DKS key: {dks.TriggerKey}" });
+        (byte Sub, DksPointAction? Act, string Name)[] points =
+        [
+            (0, dks.StageOnePress, "Stage1Press"),
+            (1, dks.StageTwoPress, "Stage2Press"),
+            (2, dks.StageTwoRelease, "Stage2Release"),
+            (3, dks.StageOneRelease, "Stage1Release")
+        ];
+        foreach (var (sub, act, name) in points)
+        {
+            if (act is not null && !string.IsNullOrEmpty(act.Key))
+            {
+                byte[] code4 = Protocol.EncodeDeviceKeyCode(act.Key);
+                steps.Add((Protocol.BuildSetKeystroke(p, l, phys, code4, sub), Protocol.DksKeystrokeDelayMs, $"DKS {dks.TriggerKey} {name}={act.Key}"));
+            }
+        }
+        steps.Add((Protocol.BuildDksMagnetism(p, l, phys, dks), Protocol.DefaultDelayMs, $"DKS {dks.TriggerKey} enable (stage1={dks.StageOneMm:0.0}mm)"));
+    }
+
+    if (steps.Count == 0)
+    {
+        return Results.Ok(new ApplyResultDto { Success = true, PacketsSent = 0, Message = "No custom keybindings configured on this layer." });
+    }
+
+    var res = await hid.ExecuteBatchAsync("Flash Keybindings", steps, 0, ct);
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/keybindings/clear", async (ClearBindingRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    if (!Protocol.PhysicalKeyMap.TryGetValue(req.Key, out byte phys))
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key: {req.Key}" });
+
+    int p = Math.Clamp(req.ProfileIndex, 0, 2);
+    int l = Math.Clamp(req.LayerIndex, 0, 2);
+    byte[] zero4 = [0, 0, 0, 0];
+    byte[] def4 = Protocol.HidKeyCodeMap.ContainsKey(req.Key) ? Protocol.EncodeDeviceKeyCode(req.Key) : zero4;
+
+    var steps = new List<(byte[], int, string)>
+    {
+        (Protocol.BuildSetKeystroke(p, l, phys, def4, 0), Protocol.ComplexKeystrokeDelayMs, $"Restore {req.Key} default"),
+        (Protocol.BuildSetKeystroke(p, l, phys, zero4, 1), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot1"),
+        (Protocol.BuildSetKeystroke(p, l, phys, zero4, 2), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot2"),
+        (Protocol.BuildSetKeystroke(p, l, phys, zero4, 3), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot3"),
+        (Protocol.BuildClearHeKey(p, l, phys), Protocol.DefaultDelayMs, $"Clear HE mode on {req.Key}")
+    };
+
+    var res = await hid.ExecuteBatchAsync($"Reset {req.Key} Binding", steps, 0, ct);
+    if (res.Success)
+    {
+        store.Update(data =>
+        {
+            var kb = data.Profiles[p].Layers[l].Keybindings;
+            kb.Remaps.RemoveAll(x => x.SourceKey == req.Key);
+            kb.ModTaps.RemoveAll(x => x.TriggerKey == req.Key);
+            kb.Toggles.RemoveAll(x => x.TriggerKey == req.Key);
+            kb.Dks.RemoveAll(x => x.TriggerKey == req.Key);
+        });
+    }
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/apply/performance", async (ApplyPerformanceRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    int p = Math.Clamp(req.ProfileIndex, 0, 2);
+    int l = Math.Clamp(req.LayerIndex, 0, 2);
+    if (req.ApplyPollingRate && !Protocol.PollingRateMap.ContainsKey(req.PollingRateHz))
+    {
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unsupported polling rate: {req.PollingRateHz} Hz." });
+    }
+
+    var steps = new List<(byte[], int, string)>();
+
+    if (req.ApplyDebounce)
+    {
+        steps.Add((Protocol.BuildDebounce(req.DebounceMs), Protocol.DefaultDelayMs, $"Set Debounce {req.DebounceMs}ms (0x11)"));
+    }
+    if (req.ApplyPollingRate)
+    {
+        steps.Add((Protocol.BuildPollingRate(p, req.PollingRateHz), Protocol.DefaultDelayMs, $"Set Polling Rate {req.PollingRateHz}Hz (0x04)"));
+    }
+
+    if (steps.Count == 0)
+    {
+        return Results.Ok(new ApplyResultDto { Success = true, PacketsSent = 0, Message = "Nothing selected to apply." });
+    }
+
+    var res = await hid.ExecuteBatchAsync("Apply Performance", steps, 0, ct);
+    if (res.Success)
+    {
+        store.Update(data =>
+        {
+            if (req.ApplyPollingRate) data.Profiles[p].Layers[l].PollingRateHz = req.PollingRateHz;
+            if (req.ApplyDebounce) data.Profiles[p].Layers[l].DebounceMs = Math.Clamp(req.DebounceMs, 0, 20);
+        });
+    }
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/calibration/{stage:int}", async (int stage, HidTransport hid, CancellationToken ct) =>
+{
+    if (stage is not (1 or 3 or 4))
+    {
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = "Use stage 1 (resting baseline), 3 (start full-press), or 4 (finish full-press)." });
+    }
+
+    var steps = new List<(byte[], int, string)>();
+    if (stage == 1)
+    {
+        steps.Add((Protocol.BuildCalibration(1), 2500, "Calibration Stage 1 (resting start, keep hands off keys)"));
+        steps.Add((Protocol.BuildCalibration(2), Protocol.DefaultDelayMs, "Calibration Stage 2 (resting complete)"));
+    }
+    else if (stage == 3)
+    {
+        steps.Add((Protocol.BuildCalibration(3), Protocol.DefaultDelayMs, "Calibration Stage 3 (press every key all the way down)"));
+    }
+    else
+    {
+        steps.Add((Protocol.BuildCalibration(4), Protocol.DefaultDelayMs, "Calibration Stage 4 (save calibration)"));
+    }
+
+    var res = await hid.ExecuteBatchAsync($"Switch Calibration Stage {stage}", steps, 0, ct);
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/visualization", async (VisualizationRequest req, HidTransport hid, CancellationToken ct) =>
+{
+    var res = await hid.SetVisualizationAsync(req.Enabled, ct);
+    return Results.Ok(res);
+});
+
+app.MapGet("/api/events", async (HttpContext ctx, EventBus bus, IHostApplicationLifetime lifetime, CancellationToken ct) =>
+{
+    ctx.Response.Headers.ContentType = "text/event-stream";
+    ctx.Response.Headers.CacheControl = "no-cache";
+    ctx.Response.Headers.Connection = "keep-alive";
+
+    using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, lifetime.ApplicationStopping);
+    var (subId, reader) = bus.Subscribe();
+    try
+    {
+        await ctx.Response.WriteAsync(": connected\n\n", linked.Token);
+        await ctx.Response.Body.FlushAsync(linked.Token);
+
+        await foreach (var evt in reader.ReadAllAsync(linked.Token))
+        {
+            string payload = JsonSerializer.Serialize(evt, jsonOpts);
+            await ctx.Response.WriteAsync($"data: {payload}\n\n", linked.Token);
+            await ctx.Response.Body.FlushAsync(linked.Token);
+        }
+    }
+    catch (OperationCanceledException)
+    {
+    }
+    finally
+    {
+        bus.Unsubscribe(subId);
+    }
+});
+
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    Console.WriteLine($"GMMK 3 HE Studio running at {url}");
+    if (openBrowser)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch { }
+    }
+});
+
+app.Run();

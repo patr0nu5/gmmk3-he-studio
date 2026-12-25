@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GMMK 3 HE Studio</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot" id="connDot"></div>
+      <div class="brand-text">
+        <h1>GMMK 3 HE Studio</h1>
+        <div class="sub" id="connMeta">Connecting...</div>
+      </div>
+    </div>
+
+    <div class="profile-bar">
+      <div class="seg-group" title="Active Profile">
+        <span class="seg-label">Profile</span>
+        <button class="seg-btn" data-profile="0">1</button>
+        <button class="seg-btn" data-profile="1">2</button>
+        <button class="seg-btn" data-profile="2">3</button>
+      </div>
+      <div class="seg-group" title="Active Layer">
+        <span class="seg-label">Layer</span>
+        <button class="seg-btn" data-layer="0">1</button>
+        <button class="seg-btn" data-layer="1">2</button>
+        <button class="seg-btn" data-layer="2">3</button>
+      </div>
+      <button class="btn btn-ghost btn-sm" id="btnSwitchHw" title="Switch active profile and layer on keyboard">Apply Slot</button>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn btn-ghost btn-sm" id="btnReadFlash" title="Sync active slot, lighting, mode, and polling rate from keyboard flash">Read Flash</button>
+      <div class="menu-wrap">
+        <button class="btn btn-ghost btn-sm" id="btnMoreMenu" aria-haspopup="true" aria-expanded="false">Tools &#9662;</button>
+        <div class="dropdown-menu" id="moreMenu" hidden>
+          <button class="menu-item" id="btnImportCore" hidden>Import from Glorious CORE</button>
+          <button class="menu-item" id="btnExport">Export Profiles JSON</button>
+          <label class="menu-item file-menu-item">
+            Import Profiles / CORE JSON
+            <input type="file" id="inputImport" accept=".json,application/json" hidden />
+          </label>
+          <div class="menu-sep"></div>
+          <button class="menu-item" id="btnToggleLog">Toggle HID Log</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div class="warnings-bar" id="warningsBar" hidden></div>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="actuation">Actuation</button>
+    <button class="tab-btn" data-tab="lighting">Lighting</button>
+    <button class="tab-btn" data-tab="keybindings">Keybindings</button>
+    <button class="tab-btn" data-tab="performance">Performance</button>
+    <div class="tabs-spacer"></div>
+    <span class="flash-pill mono" id="flashStatusPill" title="Onboard flash sync state">Reading flash...</span>
+  </nav>
+
+  <div class="progress-wrap" id="progressWrap" hidden>
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <span class="progress-text" id="progressText">Sending packets...</span>
+  </div>
+
+  <main class="workspace">
+    <section class="board-stage">
+      <div class="board-toolbar">
+        <div class="toolbar-left" id="boardToolbarLeft"></div>
+        <div class="toolbar-right" id="boardToolbarRight"></div>
+      </div>
+      <div class="keyboard-frame">
+        <div class="sidelight-bar left" id="sideStripLeft" title="Sidelight (follows Whole Keyboard Base color on KBv103)"></div>
+        <div class="keyboard-grid" id="keyboardGrid"></div>
+        <div class="sidelight-bar right" id="sideStripRight" title="Sidelight (follows Whole Keyboard Base color on KBv103)"></div>
+      </div>
+      <div class="quick-bar" id="quickBar"></div>
+    </section>
+
+    <aside class="inspector">
+      <div class="panel active" id="panel-actuation">
+        <div class="preset-strip" id="actPresets" title="1-click actuation presets">
+          <button class="preset-chip" data-act-preset="balanced">Balanced</button>
+          <button class="preset-chip" data-act-preset="fps">FPS</button>
+          <button class="preset-chip" data-act-preset="moba">MOBA</button>
+          <button class="preset-chip" data-act-preset="typing">Typing</button>
+          <button class="preset-chip" data-act-preset="hair">Hair</button>
+        </div>
+
+        <div class="card" id="actEditorCard">
+          <div class="card-head">
+            <h2 id="actEditorTitle">All Keys (Global)</h2>
+            <div class="head-right">
+              <span class="mono badge-pill" id="lblActPress">2.0 mm</span>
+              <button class="btn btn-ghost btn-xs" id="btnClearSelection" hidden>Done</button>
+            </div>
+          </div>
+          <p class="hint" id="actEditorHint">Click keys on the board to customize individually (Ctrl/Shift for multi-select).</p>
+
+          <div class="field">
+            <div class="row-between"><label>Actuation Point</label><span class="muted small-txt">0.1 - 4.0 mm</span></div>
+            <input type="range" id="actPress" min="0.1" max="4.0" step="0.1" value="2.0" />
+          </div>
+
+          <div class="field row-between">
+            <label>Rapid Trigger</label>
+            <label class="switch">
+              <input type="checkbox" id="actRt" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+
+          <div id="actRtFields" class="sub-fields" hidden>
+            <div class="field">
+              <div class="row-between"><label>Press Sensitivity</label><span class="mono" id="lblActRtPress">0.2 mm</span></div>
+              <input type="range" id="actRtPress" min="0.1" max="4.0" step="0.1" value="0.2" />
+            </div>
+            <div class="field">
+              <div class="row-between"><label>Release Sensitivity</label><span class="mono" id="lblActRtRelease">0.3 mm</span></div>
+              <input type="range" id="actRtRelease" min="0.1" max="4.0" step="0.1" value="0.3" />
+            </div>
+          </div>
+
+          <div id="actGlobalExtra">
+            <details class="subtle-details">
+              <summary>Advanced: Bottom Deadzone (<span class="mono" id="lblDeadzone">3.7 mm</span>)</summary>
+              <div class="field details-body">
+                <input type="range" id="globalDeadzone" min="0.1" max="4.0" step="0.1" value="3.7" />
+              </div>
+            </details>
+          </div>
+
+          <div id="actSelectedExtra" hidden>
+            <button class="btn btn-ghost btn-sm btn-full" id="btnClearKeyOverride">Reset Selected to Global</button>
+          </div>
+        </div>
+
+        <div class="card compact-card">
+          <div class="card-head">
+            <h2>Live Travel Test</h2>
+            <label class="switch">
+              <input type="checkbox" id="toggleViz" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+          <div id="travelBody" hidden>
+            <div class="travel-meter">
+              <div class="travel-bar-track">
+                <div class="travel-threshold" id="travelThreshold"></div>
+                <div class="travel-bar-fill" id="travelFill"></div>
+              </div>
+              <div class="travel-readout">
+                <span class="mono big" id="travelMm">0.0 mm</span>
+                <span class="mono muted" id="travelRaw">raw 0 / 40</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="sticky-footer">
+          <button class="btn btn-primary btn-full" id="btnFlashActuation">Save Actuation to Keyboard</button>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-lighting">
+        <div class="preset-strip" id="lightPresets" title="1-click lighting presets">
+          <button class="preset-chip" data-light-preset="studio">Studio</button>
+          <button class="preset-chip" data-light-preset="stealth">Stealth</button>
+          <button class="preset-chip" data-light-preset="cyber">Cyber</button>
+          <button class="preset-chip" data-light-preset="rainbow">Rainbow</button>
+          <button class="preset-chip" data-light-preset="off">Off</button>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Whole Keyboard (Base)</h2>
+            <span class="mono badge-pill" id="baseFlashBadge">Local</span>
+          </div>
+          <p class="hint">Sets the base effect for keys, sidelights, and badge together.</p>
+          <div class="field">
+            <label>Effect</label>
+            <select id="baseEffect">
+              <option value="NormallyOn">Single Color</option>
+              <option value="LEDOFF">Off</option>
+              <option value="GloriousMode">Glorious Mode (Rainbow)</option>
+              <option value="Wave1">Wave #1</option>
+              <option value="Wave2">Wave #2</option>
+              <option value="SpiralingWave">Spiraling Wave</option>
+              <option value="AcidMode">Acid Mode</option>
+              <option value="Breathing">Breathing</option>
+            </select>
+          </div>
+          <div class="field row-between" id="rowBaseMulticolor">
+            <label>Rainbow Cycle</label>
+            <label class="switch">
+              <input type="checkbox" id="baseMulticolor" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="field row-between" id="rowBaseColor">
+            <label>Color</label>
+            <div class="color-inline">
+              <input type="color" id="baseColor" value="#E6EDF7" />
+              <input type="text" id="baseColorHex" class="hex-input mono" value="#E6EDF7" maxlength="7" />
+            </div>
+          </div>
+          <div class="field" id="rowBaseBright">
+            <div class="row-between"><label>Brightness</label><span class="mono" id="lblBaseBright">75%</span></div>
+            <input type="range" id="baseBrightness" min="0" max="100" step="5" value="75" />
+          </div>
+          <div class="field" id="rowBaseSpeed">
+            <div class="row-between"><label>Speed</label><span class="mono" id="lblBaseSpeed">50%</span></div>
+            <input type="range" id="baseSpeed" min="0" max="100" step="5" value="50" />
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Per-Key Paint</h2>
+            <div class="head-right">
+              <span class="mono badge-pill" id="perKeyLedCount">0 keys</span>
+              <button class="btn btn-ghost btn-xs" id="btnClearPerKeyLed" hidden>Clear</button>
+            </div>
+          </div>
+          <p class="hint">Overrides individual keys on top of Base. To give sidelights and badge a separate color, set Base to that color and click Paint -> All below.</p>
+          <div class="brush-bar">
+            <div class="seg-group">
+              <button class="seg-btn active" id="btnBrushAdd">Paint</button>
+              <button class="seg-btn" id="btnBrushErase">Erase</button>
+            </div>
+            <div class="color-inline">
+              <input type="color" id="brushColor" value="#FF3B30" />
+              <input type="text" id="brushColorHex" class="hex-input mono" value="#FF3B30" maxlength="7" />
+            </div>
+          </div>
+          <div class="swatches" id="brushSwatches"></div>
+          <div class="field">
+            <div class="row-between"><label>Key Brightness</label><span class="mono" id="lblPerKeyBright">100%</span></div>
+            <input type="range" id="perKeyBrightness" min="0" max="100" step="5" value="100" />
+          </div>
+          <div class="field row-between">
+            <label>Breathing</label>
+            <label class="switch">
+              <input type="checkbox" id="brushBreathing" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="sticky-footer">
+          <button class="btn btn-primary btn-full" id="btnFlashAllLight">Save Lighting to Keyboard</button>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-keybindings">
+        <div class="card">
+          <div class="card-head">
+            <h2>Keybinding</h2>
+            <span class="mono badge-pill" id="kbKeyBadge">None</span>
+          </div>
+          <p class="hint" id="kbHint">Click any key on the board to assign a Remap, Mod-Tap, Toggle, or 4-Point DKS action.</p>
+
+          <div id="kbEditor" hidden>
+            <div class="field">
+              <label>Mode</label>
+              <select id="kbType">
+                <option value="default">Default (Native)</option>
+                <option value="remap">Key Remap</option>
+                <option value="modtap">Mod-Tap (Tap / Hold)</option>
+                <option value="toggle">Toggle (Latch)</option>
+                <option value="dks">Dynamic Keystroke (DKS)</option>
+              </select>
+            </div>
+
+            <div id="kbSection-remap" class="sub-fields" hidden>
+              <div class="field"><label>Output Key</label><select id="remapTarget" class="key-select"></select></div>
+              <div class="field"><label>Modifier 1</label><select id="remapMod1" class="mod-select"></select></div>
+              <div class="field"><label>Modifier 2</label><select id="remapMod2" class="mod-select"></select></div>
+            </div>
+
+            <div id="kbSection-modtap" class="sub-fields" hidden>
+              <div class="field"><label>Tap Action</label><select id="mtTap" class="key-select"></select></div>
+              <div class="field"><label>Hold Action</label><select id="mtHold" class="key-select"></select></div>
+              <div class="field">
+                <div class="row-between"><label>Hold Timeout</label><span class="mono" id="lblMtTimeout">200 ms</span></div>
+                <input type="range" id="mtTimeout" min="50" max="1000" step="10" value="200" />
+              </div>
+            </div>
+
+            <div id="kbSection-toggle" class="sub-fields" hidden>
+              <div class="field"><label>Key to Toggle</label><select id="tgAction" class="key-select"></select></div>
+              <div class="field">
+                <label>Toggle Mode</label>
+                <select id="tgType">
+                  <option value="1">Standard Latch</option>
+                  <option value="0">Alt Mode</option>
+                </select>
+              </div>
+            </div>
+
+            <div id="kbSection-dks" class="sub-fields" hidden>
+              <div class="field">
+                <div class="row-between"><label>Stage 1 Depth</label><span class="mono" id="lblDksDepth">1.0 mm</span></div>
+                <input type="range" id="dksDepth" min="0.5" max="2.5" step="0.1" value="1.0" />
+              </div>
+              <div class="dks-grid">
+                <div class="field">
+                  <label>Stage 1 Press</label>
+                  <div class="row-gap"><select id="dksS1P" class="key-select-opt"></select><label class="chk"><input type="checkbox" id="dksS1PC" /> Hold</label></div>
+                </div>
+                <div class="field">
+                  <label>Stage 2 Press</label>
+                  <div class="row-gap"><select id="dksS2P" class="key-select-opt"></select><label class="chk"><input type="checkbox" id="dksS2PC" /> Hold</label></div>
+                </div>
+                <div class="field">
+                  <label>Stage 2 Release</label>
+                  <div class="row-gap"><select id="dksS2R" class="key-select-opt"></select><label class="chk"><input type="checkbox" id="dksS2RC" /> Hold</label></div>
+                </div>
+                <div class="field">
+                  <label>Stage 1 Release</label>
+                  <div class="row-gap"><select id="dksS1R" class="key-select-opt"></select><label class="chk"><input type="checkbox" id="dksS1RC" /> Hold</label></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" id="btnSaveKbLocal">Update Key</button>
+              <button class="btn btn-danger-ghost btn-sm" id="btnResetKeyHw">Reset on Board</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Active Bindings</h2>
+            <span class="mono badge-pill" id="kbTotalBadge">0</span>
+          </div>
+          <div class="bindings-list" id="bindingsList"></div>
+        </div>
+
+        <div class="sticky-footer">
+          <button class="btn btn-primary btn-full" id="btnFlashKeybindings">Save Keybindings to Keyboard</button>
+        </div>
+      </div>
+
+      <div class="panel" id="panel-performance">
+        <div class="card compact-card">
+          <div class="card-head">
+            <h2>Hardware</h2>
+            <span class="mono badge-pill ok" id="hwPollingBadge">-- Hz</span>
+          </div>
+          <div class="hw-info-grid mono" id="hwDeviceInfo">Probing USB...</div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Raw Polling Test</h2>
+            <div class="head-right">
+              <button class="btn btn-primary btn-xs" id="btnPollStart">Start</button>
+              <button class="btn btn-secondary btn-xs" id="btnPollStop" disabled>Stop</button>
+              <button class="btn btn-ghost btn-xs" id="btnPollReset">Reset</button>
+            </div>
+          </div>
+          <p class="hint">Win32 WM_INPUT microsecond deltas. Start and mash keys for 5s.</p>
+          <div class="poll-stats">
+            <div class="stat-box"><span class="stat-lbl">Min</span><strong class="mono" id="pollMinMs">-- ms</strong></div>
+            <div class="stat-box"><span class="stat-lbl">5th Pct</span><strong class="mono" id="pollP5Ms">-- ms</strong></div>
+            <div class="stat-box"><span class="stat-lbl">Peak</span><strong class="mono" id="pollPeakHz">-- Hz</strong></div>
+            <div class="stat-box"><span class="stat-lbl">Events</span><strong class="mono" id="pollCount">0</strong></div>
+          </div>
+          <div class="poll-buckets mono" id="pollBuckets"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Switch Calibration</h2>
+          </div>
+          <ol class="cal-steps">
+            <li>
+              <span><strong>Rest:</strong> hands off keyboard</span>
+              <button class="btn btn-secondary btn-xs" id="btnCal1">1. Rest (2.5s)</button>
+            </li>
+            <li>
+              <span><strong>Scan:</strong> press every key down</span>
+              <button class="btn btn-secondary btn-xs" id="btnCal3">2. Start Scan</button>
+            </li>
+            <li>
+              <span><strong>Commit:</strong> write to flash</span>
+              <button class="btn btn-primary btn-xs" id="btnCal4">3. Save</button>
+            </li>
+          </ol>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Polling &amp; Debounce</h2>
+          </div>
+          <div class="field">
+            <label>USB Polling Rate</label>
+            <select id="perfPolling">
+              <option value="1000">1000 Hz (Stable)</option>
+              <option value="2000">2000 Hz</option>
+              <option value="4000">4000 Hz</option>
+              <option value="8000">8000 Hz</option>
+              <option value="500">500 Hz</option>
+              <option value="250">250 Hz</option>
+              <option value="125">125 Hz</option>
+            </select>
+          </div>
+          <div class="field">
+            <div class="row-between"><label>Input Debounce</label><span class="mono" id="lblDebounce">2 ms</span></div>
+            <input type="range" id="perfDebounce" min="0" max="20" step="1" value="2" />
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-secondary btn-sm" id="btnApplyDebounce">Apply Debounce</button>
+            <button class="btn btn-danger-ghost btn-sm" id="btnApplyPolling">Apply Polling</button>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="log-drawer" id="logDrawer" hidden>
+    <div class="log-head">
+      <strong>HID Activity Log</strong>
+      <div class="head-right">
+        <button class="btn btn-ghost btn-xs" id="btnClearLog">Clear</button>
+        <button class="btn btn-ghost btn-xs" id="btnCloseLog">Close</button>
+      </div>
+    </div>
+    <pre class="log-body mono" id="logBody"></pre>
+  </section>
+
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="/keyboard-layout.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

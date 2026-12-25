@@ -1,0 +1,468 @@
+using System.Text.Json;
+
+namespace Gmmk3HeStudio;
+
+public static class CoreImporter
+{
+    public static string DefaultDatastoreDir => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+        "Glorious Core",
+        "datastore"
+    );
+
+    public static string DefaultProfilesPath => Path.Combine(DefaultDatastoreDir, "DeviceProfiles.json");
+    public static string DefaultDevicesPath => Path.Combine(DefaultDatastoreDir, "Devices.json");
+
+    public static bool IsLocalDatastoreAvailable() => File.Exists(DefaultProfilesPath);
+
+    public static bool LooksLikeCoreProfilesJson(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        if (!root.TryGetProperty("profiles", out var profiles) || profiles.ValueKind != JsonValueKind.Array)
+            return false;
+        if (root.TryGetProperty("schemaVersion", out _)) return false;
+
+        foreach (var item in profiles.EnumerateArray())
+        {
+            if (item.ValueKind == JsonValueKind.Object &&
+                (item.TryGetProperty("presetLightingRecord", out _) ||
+                 item.TryGetProperty("perKeyLightingRecord", out _) ||
+                 (item.TryGetProperty("layers", out var layers) && layers.ValueKind == JsonValueKind.Object)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static CoreImportResultDto ImportFromDefaultDatastore()
+    {
+        if (!File.Exists(DefaultProfilesPath))
+        {
+            return new CoreImportResultDto
+            {
+                Success = false,
+                Message = $"Glorious CORE profile file not found at {DefaultProfilesPath}."
+            };
+        }
+
+        string profilesJson = File.ReadAllText(DefaultProfilesPath);
+        string? devicesJson = File.Exists(DefaultDevicesPath) ? File.ReadAllText(DefaultDevicesPath) : null;
+        return ImportFromJson(profilesJson, devicesJson);
+    }
+
+    public static CoreImportResultDto ImportFromJson(string profilesJson, string? devicesJson = null)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(profilesJson);
+            if (!LooksLikeCoreProfilesJson(doc.RootElement))
+            {
+                return new CoreImportResultDto
+                {
+                    Success = false,
+                    Message = "JSON does not appear to be a Glorious CORE DeviceProfiles.json file."
+                };
+            }
+
+            List<string> orderedIds = [];
+            string? currentProfileId = null;
+
+            if (!string.IsNullOrWhiteSpace(devicesJson))
+            {
+                try
+                {
+                    using var devDoc = JsonDocument.Parse(devicesJson);
+                    if (devDoc.RootElement.TryGetProperty("deviceInstances", out var instances) &&
+                        instances.ValueKind == JsonValueKind.Array)
+                    {
+                        JsonElement? matched = null;
+                        JsonElement? fallback = null;
+                        foreach (var inst in instances.EnumerateArray())
+                        {
+                            if (inst.ValueKind != JsonValueKind.Object) continue;
+                            if (fallback is null && inst.TryGetProperty("iterableProfileIds", out _))
+                                fallback = inst;
+
+                            string prod = GetString(inst, "productId") ?? "";
+                            if (prod.Contains("GMMK3", StringComparison.OrdinalIgnoreCase) &&
+                                prod.Contains("HE", StringComparison.OrdinalIgnoreCase))
+                            {
+                                matched = inst;
+                                break;
+                            }
+                        }
+
+                        var chosen = matched ?? fallback;
+                        if (chosen is JsonElement dev)
+                        {
+                            currentProfileId = GetString(dev, "currentDeviceProfileId");
+                            if (dev.TryGetProperty("iterableProfileIds", out var idsEl) &&
+                                idsEl.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var idEl in idsEl.EnumerateArray())
+                                {
+                                    if (idEl.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(idEl.GetString()))
+                                        orderedIds.Add(idEl.GetString()!);
+                                }
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                }
+            }
+
+            var allProfiles = new List<JsonElement>();
+            var byId = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var pEl in doc.RootElement.GetProperty("profiles").EnumerateArray())
+            {
+                if (pEl.ValueKind != JsonValueKind.Object) continue;
+                allProfiles.Add(pEl);
+                string? id = GetString(pEl, "id");
+                if (!string.IsNullOrWhiteSpace(id)) byId[id] = pEl;
+            }
+
+            var selectedProfiles = new List<JsonElement>();
+            if (orderedIds.Count > 0)
+            {
+                foreach (var id in orderedIds)
+                {
+                    if (byId.TryGetValue(id, out var found) && selectedProfiles.Count < 3)
+                        selectedProfiles.Add(found);
+                }
+            }
+
+            if (selectedProfiles.Count == 0)
+            {
+                selectedProfiles = allProfiles
+                    .OrderBy(p => GetInt(p, "order", 99))
+                    .Take(3)
+                    .ToList();
+            }
+
+            var data = ProfileStore.CreateDefaultData();
+            int perKeyActCount = 0;
+            int perKeyLedCount = 0;
+            int bindingsCount = 0;
+
+            for (int pIdx = 0; pIdx < selectedProfiles.Count && pIdx < 3; pIdx++)
+            {
+                var src = selectedProfiles[pIdx];
+                var dst = data.Profiles[pIdx];
+                dst.Index = pIdx;
+                dst.Name = $"CORE Profile {pIdx + 1}";
+                dst.ActiveLayerIndex = Math.Clamp(GetInt(src, "activeLayerIndex", 0), 0, 2);
+
+                string? pid = GetString(src, "id");
+                if (!string.IsNullOrWhiteSpace(currentProfileId) &&
+                    string.Equals(pid, currentProfileId, StringComparison.Ordinal))
+                {
+                    data.ActiveProfileIndex = pIdx;
+                }
+
+                if (src.TryGetProperty("presetLightingRecord", out var preset) && preset.ValueKind == JsonValueKind.Object)
+                {
+                    string eff = GetString(preset, "effectIdentifier") ?? "NormallyOn";
+                    dst.BaseLighting = new BaseLightingConfig
+                    {
+                        Effect = Protocol.EffectMap.ContainsKey(eff) ? eff : "NormallyOn",
+                        Multicolor = GetBool(preset, "multicolorMode", false),
+                        Color = ReadRgbaFirstColor(preset, "colors", "#E6EDF7"),
+                        Brightness = Math.Clamp(GetInt(preset, "brightness", 80), 0, 100),
+                        Speed = Math.Clamp(GetInt(preset, "speed", 50), 0, 100)
+                    };
+                }
+
+                dst.PerKeyLighting = new PerKeyLightingConfig { Brightness = 100, Keys = [] };
+                if (src.TryGetProperty("perKeyLightingRecord", out var pkLed) && pkLed.ValueKind == JsonValueKind.Object)
+                {
+                    dst.PerKeyLighting.Brightness = Math.Clamp(GetInt(pkLed, "brightness", 100), 0, 100);
+                    if (pkLed.TryGetProperty("keyLightingRecords", out var ledList) && ledList.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in ledList.EnumerateArray())
+                        {
+                            if (item.ValueKind != JsonValueKind.Object) continue;
+                            string? keyId = GetString(item, "keyIdentifier");
+                            if (string.IsNullOrWhiteSpace(keyId)) continue;
+                            if (keyId != "Badge" && keyId != "Sidelight" && !Protocol.PhysicalKeyMap.ContainsKey(keyId))
+                                continue;
+
+                            dst.PerKeyLighting.Keys.Add(new PerKeyLedEntry
+                            {
+                                Key = keyId,
+                                Color = ReadRgbaArray(item, "color", "#FF3B30"),
+                                Breathing = GetBool(item, "breathing", false)
+                            });
+                            perKeyLedCount++;
+                        }
+                    }
+                }
+
+                int fallbackPolling = 1000;
+                int fallbackDebounce = 2;
+                if (src.TryGetProperty("keyboardPerformanceRecord", out var perf) && perf.ValueKind == JsonValueKind.Object)
+                {
+                    fallbackPolling = GetInt(perf, "pollingRate", 1000);
+                    fallbackDebounce = GetInt(perf, "inputLatency", 2);
+                }
+
+                if (src.TryGetProperty("layers", out var layersEl) && layersEl.ValueKind == JsonValueKind.Object)
+                {
+                    for (int lIdx = 0; lIdx < 3; lIdx++)
+                    {
+                        var dstLayer = dst.Layers[lIdx];
+                        dstLayer.Index = lIdx;
+                        dstLayer.Actuation.PerKey = [];
+                        dstLayer.Keybindings = new KeybindingsConfig();
+
+                        if (!layersEl.TryGetProperty(lIdx.ToString(), out var srcLayer) || srcLayer.ValueKind != JsonValueKind.Object)
+                            continue;
+
+                        int poll = GetInt(srcLayer, "pollingRate", fallbackPolling);
+                        dstLayer.PollingRateHz = Protocol.PollingRateMap.ContainsKey(poll) ? poll : 1000;
+                        dstLayer.DebounceMs = Math.Clamp(GetInt(srcLayer, "inputLatency", fallbackDebounce), 0, 20);
+
+                        if (srcLayer.TryGetProperty("HEProperties", out var he) && he.ValueKind == JsonValueKind.Object)
+                        {
+                            dstLayer.Actuation.DeadzoneMm = RoundMm(GetDouble(he, "actuationDeadzoneValue", 3.7), 3.7);
+
+                            if (he.TryGetProperty("globalActuationState", out var glob) && glob.ValueKind == JsonValueKind.Object)
+                            {
+                                dstLayer.Actuation.Global = new GlobalActuationConfig
+                                {
+                                    PressMm = RoundMm(GetDouble(glob, "actuationPressValue", 2.0), 2.0),
+                                    RapidTrigger = GetBool(glob, "rapidTriggerEnabled", false),
+                                    RtPressMm = RoundMm(GetDouble(glob, "rapidTriggerPressValue", 0.2), 0.2),
+                                    RtReleaseMm = RoundMm(GetDouble(glob, "rapidTriggerReleaseValue", 0.3), 0.3)
+                                };
+                            }
+
+                            JsonElement perKeyArr = default;
+                            bool hasPerKey =
+                                (he.TryGetProperty("perKeyAcutationStates", out perKeyArr) && perKeyArr.ValueKind == JsonValueKind.Array) ||
+                                (he.TryGetProperty("perKeyActuationStates", out perKeyArr) && perKeyArr.ValueKind == JsonValueKind.Array);
+
+                            if (hasPerKey)
+                            {
+                                foreach (var item in perKeyArr.EnumerateArray())
+                                {
+                                    if (item.ValueKind != JsonValueKind.Object) continue;
+                                    string? keyId = GetString(item, "keyIdentifier");
+                                    if (string.IsNullOrWhiteSpace(keyId) || !Protocol.PhysicalKeyMap.ContainsKey(keyId))
+                                        continue;
+
+                                    dstLayer.Actuation.PerKey.Add(new PerKeyActuationConfig
+                                    {
+                                        Key = keyId,
+                                        PressMm = RoundMm(GetDouble(item, "actuationPressValue", 1.0), 1.0),
+                                        RapidTrigger = GetBool(item, "rapidTriggerEnabled", false),
+                                        RtPressMm = RoundMm(GetDouble(item, "rapidTriggerPressValue", 0.2), 0.2),
+                                        RtReleaseMm = RoundMm(GetDouble(item, "rapidTriggerReleaseValue", 0.3), 0.3)
+                                    });
+                                    perKeyActCount++;
+                                }
+                            }
+
+                            if (he.TryGetProperty("keyBindings_modTap", out var mtArr) && mtArr.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var item in mtArr.EnumerateArray())
+                                {
+                                    string? trigger = GetString(item, "triggerKeyIdentifier");
+                                    string? tap = ExtractKeyIdentifier(item, "tapAction");
+                                    string? hold = ExtractKeyIdentifier(item, "holdAction") ?? trigger;
+                                    if (IsValidTriggerAndTarget(trigger, tap) && !string.IsNullOrEmpty(hold) && Protocol.HidKeyCodeMap.ContainsKey(hold))
+                                    {
+                                        dstLayer.Keybindings.ModTaps.Add(new ModTapBinding
+                                        {
+                                            TriggerKey = trigger!,
+                                            TapKey = tap!,
+                                            HoldKey = hold,
+                                            HoldTimeoutMs = Math.Clamp(GetInt(item, "holdTimeout", 200), 10, 1000)
+                                        });
+                                        bindingsCount++;
+                                    }
+                                }
+                            }
+
+                            if (he.TryGetProperty("keyBindings_toggle", out var tgArr) && tgArr.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var item in tgArr.EnumerateArray())
+                                {
+                                    string? trigger = GetString(item, "triggerKeyIdentifier");
+                                    string? action = ExtractKeyIdentifier(item, "toggleAction");
+                                    if (IsValidTriggerAndTarget(trigger, action) && Protocol.HidKeyCodeMap.ContainsKey(trigger!))
+                                    {
+                                        dstLayer.Keybindings.Toggles.Add(new ToggleBinding
+                                        {
+                                            TriggerKey = trigger!,
+                                            ToggleKey = action!,
+                                            ToggleType = Math.Clamp(GetInt(item, "toggleType", 1), 0, 1)
+                                        });
+                                        bindingsCount++;
+                                    }
+                                }
+                            }
+
+                            if (he.TryGetProperty("keyBindings_dynamicKeystroke", out var dksArr) && dksArr.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var item in dksArr.EnumerateArray())
+                                {
+                                    string? trigger = GetString(item, "triggerKeyIdentifier");
+                                    if (string.IsNullOrWhiteSpace(trigger) || !Protocol.PhysicalKeyMap.ContainsKey(trigger))
+                                        continue;
+                                    if (!item.TryGetProperty("keys", out var keysObj) || keysObj.ValueKind != JsonValueKind.Object)
+                                        continue;
+
+                                    var dks = new DksBinding
+                                    {
+                                        TriggerKey = trigger,
+                                        StageOneMm = RoundMm(GetDouble(item, "stageOneActuation", 1.0), 1.0),
+                                        StageOnePress = ReadDksPoint(keysObj, "0"),
+                                        StageTwoPress = ReadDksPoint(keysObj, "1"),
+                                        StageTwoRelease = ReadDksPoint(keysObj, "2"),
+                                        StageOneRelease = ReadDksPoint(keysObj, "3")
+                                    };
+                                    if (dks.StageOnePress is not null || dks.StageTwoPress is not null ||
+                                        dks.StageTwoRelease is not null || dks.StageOneRelease is not null)
+                                    {
+                                        dstLayer.Keybindings.Dks.Add(dks);
+                                        bindingsCount++;
+                                    }
+                                }
+                            }
+                        }
+
+                        if (srcLayer.TryGetProperty("keybindingData", out var kbData) &&
+                            kbData.ValueKind == JsonValueKind.Object &&
+                            kbData.TryGetProperty("boundKeys", out var boundArr) &&
+                            boundArr.ValueKind == JsonValueKind.Array)
+                        {
+                            foreach (var item in boundArr.EnumerateArray())
+                            {
+                                string? source = GetString(item, "componentIdentifier");
+                                if (string.IsNullOrWhiteSpace(source) || !Protocol.PhysicalKeyMap.ContainsKey(source))
+                                    continue;
+                                if (!item.TryGetProperty("target", out var tgt) || tgt.ValueKind != JsonValueKind.Object)
+                                    continue;
+                                string? targetKey = GetString(tgt, "keyIdentifier") ?? GetString(tgt, "key");
+                                if (string.IsNullOrWhiteSpace(targetKey) || !Protocol.HidKeyCodeMap.ContainsKey(targetKey))
+                                    continue;
+
+                                dstLayer.Keybindings.Remaps.Add(new RemapBinding
+                                {
+                                    SourceKey = source,
+                                    TargetKey = targetKey
+                                });
+                                bindingsCount++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Protocol.SanitizeStudioData(data);
+
+            return new CoreImportResultDto
+            {
+                Success = true,
+                ProfilesImported = selectedProfiles.Count,
+                PerKeyActuationCount = perKeyActCount,
+                PerKeyLedCount = perKeyLedCount,
+                KeybindingsCount = bindingsCount,
+                Data = data,
+                Message = $"Imported {selectedProfiles.Count} profile(s) from Glorious CORE ({perKeyActCount} per-key actuation, {perKeyLedCount} per-key LED, {bindingsCount} binding(s))."
+            };
+        }
+        catch (Exception ex)
+        {
+            return new CoreImportResultDto
+            {
+                Success = false,
+                Message = $"Glorious CORE import failed: {ex.Message}"
+            };
+        }
+    }
+
+    private static bool IsValidTriggerAndTarget(string? trigger, string? target) =>
+        !string.IsNullOrWhiteSpace(trigger) &&
+        !string.IsNullOrWhiteSpace(target) &&
+        Protocol.PhysicalKeyMap.ContainsKey(trigger) &&
+        Protocol.HidKeyCodeMap.ContainsKey(target);
+
+    private static DksPointAction? ReadDksPoint(JsonElement keysObj, string slot)
+    {
+        if (!keysObj.TryGetProperty(slot, out var pt) || pt.ValueKind != JsonValueKind.Object)
+            return null;
+        string? key = GetString(pt, "keyIdentifier") ?? GetString(pt, "key");
+        if (string.IsNullOrWhiteSpace(key) || !Protocol.HidKeyCodeMap.ContainsKey(key))
+            return null;
+        return new DksPointAction
+        {
+            Key = key,
+            Continuous = GetBool(pt, "continuous", false)
+        };
+    }
+
+    private static string? ExtractKeyIdentifier(JsonElement obj, string prop)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return null;
+        if (el.ValueKind == JsonValueKind.String) return el.GetString();
+        if (el.ValueKind == JsonValueKind.Object)
+            return GetString(el, "keyIdentifier") ?? GetString(el, "key");
+        return null;
+    }
+
+    private static string ReadRgbaFirstColor(JsonElement obj, string prop, string fallback)
+    {
+        if (!obj.TryGetProperty(prop, out var arr) || arr.ValueKind != JsonValueKind.Array) return fallback;
+        foreach (var first in arr.EnumerateArray())
+        {
+            return ParseRgbaElement(first, fallback);
+        }
+        return fallback;
+    }
+
+    private static string ReadRgbaArray(JsonElement obj, string prop, string fallback)
+    {
+        if (!obj.TryGetProperty(prop, out var el)) return fallback;
+        return ParseRgbaElement(el, fallback);
+    }
+
+    private static string ParseRgbaElement(JsonElement el, string fallback)
+    {
+        if (el.ValueKind == JsonValueKind.String)
+            return Protocol.SanitizeHexColor(el.GetString(), fallback);
+        if (el.ValueKind != JsonValueKind.Array) return fallback;
+
+        int[] ch = [0, 0, 0];
+        int i = 0;
+        foreach (var v in el.EnumerateArray())
+        {
+            if (i >= 3) break;
+            if (v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out int num))
+                ch[i] = Math.Clamp(num, 0, 255);
+            i++;
+        }
+        return i >= 3 ? $"#{ch[0]:X2}{ch[1]:X2}{ch[2]:X2}" : fallback;
+    }
+
+    private static double RoundMm(double val, double fallback)
+    {
+        if (double.IsNaN(val) || double.IsInfinity(val)) return fallback;
+        return Math.Round(Math.Clamp(val, 0.1, 4.0), 1, MidpointRounding.AwayFromZero);
+    }
+
+    private static string? GetString(JsonElement obj, string prop) =>
+        obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
+
+    private static int GetInt(JsonElement obj, string prop, int fallback) =>
+        obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int v) ? v : fallback;
+
+    private static double GetDouble(JsonElement obj, string prop, double fallback) =>
+        obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out double v) ? v : fallback;
+
+    private static bool GetBool(JsonElement obj, string prop, bool fallback) =>
+        obj.TryGetProperty(prop, out var el) && (el.ValueKind == JsonValueKind.True || el.ValueKind == JsonValueKind.False) ? el.GetBoolean() : fallback;
+}
