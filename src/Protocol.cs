@@ -18,7 +18,7 @@ public static class Protocol
 
     public const int ReportLength = 65;
     public const int TotalLedSlots = 168;
-    public const int BadgeLedIndex = 158;
+    public const int BadgeLedIndex = 102;
     public const int SidelightStartIndex = 128;
     public const int SidelightLedCount = 30;
 

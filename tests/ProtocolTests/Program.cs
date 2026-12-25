@@ -90,10 +90,10 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq((byte)0x22, colors[0][9 + 43], "KeyW G");
     AssertEq((byte)0x33, colors[0][9 + 44], "KeyW B");
     AssertEq((byte)1, modes[0][9 + 14], "KeyW static mode=1");
-    AssertEq((byte)0x4F, colors[8][9 + 26], "Badge R");
-    AssertEq((byte)0x03, colors[8][9 + 27], "Badge G");
-    AssertEq((byte)0x6A, colors[8][9 + 28], "Badge B");
-    AssertEq((byte)2, modes[2][9 + 46], "Badge breathing mode=2");
+    AssertEq((byte)0x4F, colors[5][9 + 26], "Badge R");
+    AssertEq((byte)0x03, colors[5][9 + 27], "Badge G");
+    AssertEq((byte)0x6A, colors[5][9 + 28], "Badge B");
+    AssertEq((byte)2, modes[1][9 + 46], "Badge breathing mode=2");
 }
 
 {

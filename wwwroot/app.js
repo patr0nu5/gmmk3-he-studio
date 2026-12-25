@@ -315,7 +315,18 @@
 
       if (k.decor === "badge") {
         el.innerHTML = `<span>${escHtml(k.label)}</span><span class="badge-led" id="badgeLedBar"></span>`;
-        el.title = "Badge LED (follows Whole Keyboard Base color on KBv103)";
+        el.title = "Badge LED (click on Lighting tab to paint or erase)";
+        el.addEventListener("mousedown", (e) => {
+          if (state.activeTab !== "lighting") return;
+          e.preventDefault();
+          state.isDraggingPaint = true;
+          applyBrushToKey("Badge");
+        });
+        el.addEventListener("mouseenter", () => {
+          if (state.isDraggingPaint && state.activeTab === "lighting") {
+            applyBrushToKey("Badge");
+          }
+        });
       } else if (k.decor) {
         el.textContent = k.label;
       } else {
@@ -423,19 +434,35 @@
       if (!el) continue;
 
       if (k.decor === "badge") {
+        el.classList.toggle("interactive", state.activeTab === "lighting");
         const bar = $("#badgeLedBar");
-        if (bar) {
-          if (state.activeTab === "lighting" && baseIsOn) {
-            if (baseIsRainbow) {
-              bar.style.background = "linear-gradient(90deg, #ff3b30, #ffd60a, #30d158, #0a84ff, #bf5af2)";
-              bar.style.boxShadow = "0 0 8px rgba(10, 132, 255, 0.6)";
+        const badgeLed = perKeyLedMap.get("Badge");
+        if (state.activeTab === "lighting" && badgeLed) {
+          const bCol = safeHex(badgeLed.color, "#FF3B30");
+          el.style.borderColor = bCol;
+          el.title = `Badge LED: ${bCol}${badgeLed.breathing ? " (Breathing)" : ""}`;
+          if (bar) {
+            bar.style.background = bCol;
+            bar.style.boxShadow = `0 0 8px ${bCol}cc`;
+          }
+        } else {
+          el.style.borderColor = "";
+          el.title = state.activeTab === "lighting"
+            ? "Badge LED (follows Base; click to paint custom color)"
+            : "Badge LED";
+          if (bar) {
+            if (state.activeTab === "lighting" && baseIsOn) {
+              if (baseIsRainbow) {
+                bar.style.background = "linear-gradient(90deg, #ff3b30, #ffd60a, #30d158, #0a84ff, #bf5af2)";
+                bar.style.boxShadow = "0 0 8px rgba(10, 132, 255, 0.6)";
+              } else {
+                bar.style.background = chassisCol;
+                bar.style.boxShadow = `0 0 8px ${chassisCol}cc`;
+              }
             } else {
-              bar.style.background = chassisCol;
-              bar.style.boxShadow = `0 0 8px ${chassisCol}cc`;
+              bar.style.background = "";
+              bar.style.boxShadow = "";
             }
-          } else {
-            bar.style.background = "";
-            bar.style.boxShadow = "";
           }
         }
         continue;
@@ -542,7 +569,7 @@
       clr.onclick = () => { state.selectedKeys.clear(); renderKeyboard(); renderActuationPanel(); };
       quick.appendChild(clr);
     } else if (state.activeTab === "lighting") {
-      left.innerHTML = `<span class="muted">Click or drag keys to ${state.brushMode === "paint" ? "paint" : "erase"} per-key overrides</span>`;
+      left.innerHTML = `<span class="muted">Click or drag keys (or Badge) to ${state.brushMode === "paint" ? "paint" : "erase"} per-key overrides</span>`;
       const lbl = document.createElement("span");
       lbl.className = "quick-label";
       lbl.textContent = state.brushMode === "paint" ? "Paint:" : "Erase:";
@@ -558,6 +585,11 @@
         };
         quick.appendChild(b);
       });
+      const badgeBtn = document.createElement("button");
+      badgeBtn.className = "btn btn-ghost btn-xs";
+      badgeBtn.textContent = "Badge";
+      badgeBtn.onclick = () => { applyBrushToKey("Badge"); saveLocalOnly().catch(() => {}); };
+      quick.appendChild(badgeBtn);
     } else if (state.activeTab === "keybindings") {
       left.innerHTML = `<span class="muted">Click any key to edit its binding</span>`;
     } else {
@@ -648,7 +680,7 @@
 
   function renderLightingPanel() {
     const prof = curProfile();
-    prof.perKeyLighting.keys = prof.perKeyLighting.keys.filter(k => k.key !== "Sidelight" && k.key !== "Badge");
+    prof.perKeyLighting.keys = prof.perKeyLighting.keys.filter(k => k.key !== "Sidelight");
 
     const b = prof.baseLighting;
     const isOff = b.effect === "LEDOFF";
