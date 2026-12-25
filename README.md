@@ -8,7 +8,7 @@ I wrote this because Glorious CORE is genuinely awful spaghetti code. On my boar
 
 - Actuation (0.1 to 4.0 mm), Rapid Trigger press/release sensitivity, bottom deadzone, and per-key overrides
 - Live Hall Effect travel readout so you can see if a switch is actually triggering early
-- Whole-keyboard base lighting (all 19 built-in firmware effects, with the 100% brightness clamping bug fixed) plus a drag-to-paint per-key editor that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
+- Whole-keyboard base lighting (all 19 built-in firmware effects with a live animated preview right on the UI board, plus the 100% brightness clamping bug fixed) and a drag-to-paint per-key editor that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
 - Key remaps, Mod-Tap, Toggle keys, and 4-point DKS
 - 3-step switch calibration using proper 65-byte HID reports
 - Onboard flash sync on startup for what the firmware lets you read (active slot, base lighting, actuation mode, firmware version, USB polling rate)
@@ -67,4 +67,4 @@ Config writes go over `Usage 0x02` as 65-byte Feature Reports (`ReportId = 0`). 
 - `0x04` / `0x11`: polling rate and debounce (`0x84`/`0x91` echo request; polling rate read from USB `bInterval`)
 - `0x92`, `0xF0`, `0x80`, `0xAE`: sleep timer and USB/RF/LED firmware versions
 
-Not affiliated with Glorious. MIT licensed, see [LICENSE](LICENSE).
+Not affiliated with Glorious. MPL-2.0 licensed, see [LICENSE](LICENSE).

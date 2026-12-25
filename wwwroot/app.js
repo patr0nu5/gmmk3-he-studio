@@ -1,6 +1,8 @@
 (() => {
   const LAYOUTS = window.GMMK3_LAYOUTS;
   const MULTICOLOR_ONLY_EFFECTS = new Set(["GloriousMode", "AcidMode", "Rainbow", "HeartbeatSensor"]);
+  const REACTIVE_EFFECTS = new Set(["RippleGraff", "PassWithoutTrace", "FastRunWithoutTrace", "Kamehemeha"]);
+  const DEMO_PULSE_KEYS = ["KeyG", "KeyD", "KeyJ", "KeyW", "KeyK", "Space", "KeyF", "KeyL", "KeyR", "KeyH"];
 
   const ACTUATION_PRESETS = {
     balanced: {
@@ -121,6 +123,7 @@
     activeTab: "actuation",
     selectedKeys: new Set(),
     showKeyValues: true,
+    livePreview: true,
     brushMode: "paint",
     brushColor: "#FF3B30",
     brushBreathing: false,
@@ -129,6 +132,21 @@
     pendingClearedKeys: new Set(),
     busy: false,
     dirty: { actuation: false, lighting: false, keybindings: false }
+  };
+
+  const fx = {
+    rafId: 0,
+    lastTs: 0,
+    lastRenderTs: 0,
+    phase: 0,
+    breathPhase: 0,
+    pulses: [],
+    lastUserPulseTs: 0,
+    lastDemoPulseTs: 0,
+    demoSeq: 0,
+    keys: [],
+    badge: null,
+    keyMap: new Map()
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -144,6 +162,454 @@
 
   function safeHex(hex, fallback = "#FFFFFF") {
     return /^#[0-9A-Fa-f]{6}$/.test(hex || "") ? hex : fallback;
+  }
+
+  function wrap01(v) {
+    return ((v % 1) + 1) % 1;
+  }
+
+  function keySeed(id) {
+    let h = 2166136261;
+    for (let i = 0; i < id.length; i++) {
+      h ^= id.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return ((h >>> 0) % 10000) / 10000;
+  }
+
+  function hexToRgb(hex, fallback = "#FFFFFF") {
+    const h = safeHex(hex, fallback);
+    return [
+      parseInt(h.slice(1, 3), 16),
+      parseInt(h.slice(3, 5), 16),
+      parseInt(h.slice(5, 7), 16)
+    ];
+  }
+
+  function hslToRgb(h, s, l) {
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const hp = wrap01(h) * 6;
+    const x = c * (1 - Math.abs((hp % 2) - 1));
+    let r = 0, g = 0, b = 0;
+    if (hp < 1) { r = c; g = x; }
+    else if (hp < 2) { r = x; g = c; }
+    else if (hp < 3) { g = c; b = x; }
+    else if (hp < 4) { g = x; b = c; }
+    else if (hp < 5) { r = x; b = c; }
+    else { r = c; b = x; }
+    const m = l - c * 0.5;
+    return [
+      Math.round((r + m) * 255),
+      Math.round((g + m) * 255),
+      Math.round((b + m) * 255)
+    ];
+  }
+
+  function mixStripColor(rgb, intensity) {
+    const a = Math.max(0, Math.min(1, intensity));
+    const r = Math.round(35 + (rgb[0] - 35) * a);
+    const g = Math.round(42 + (rgb[1] - 42) * a);
+    const b = Math.round(58 + (rgb[2] - 58) * a);
+    return `rgb(${r}, ${g}, ${b})`;
+  }
+
+  function paintKeyGlow(el, rgb, intensity, isOverride) {
+    if (intensity <= 0.015) {
+      if (isOverride) {
+        el.style.borderColor = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, 0.38)`;
+        el.style.background = "";
+        el.style.boxShadow = "";
+      } else {
+        el.style.borderColor = "";
+        el.style.background = "";
+        el.style.boxShadow = "";
+      }
+      return;
+    }
+    const v = Math.pow(Math.min(1, intensity), 0.85);
+    const [r, g, b] = rgb;
+    const borderA = isOverride ? (0.48 + 0.52 * v) : (0.28 + 0.72 * v);
+    const bgA = isOverride ? (0.12 + 0.30 * v) : (0.06 + 0.26 * v);
+    const inBlur = Math.round(7 + 9 * v);
+    const inA = (isOverride ? 0.18 : 0.12) + 0.40 * v;
+    const outBlur = Math.round(3 + 8 * v);
+    const outA = 0.06 + 0.22 * v;
+    el.style.borderColor = `rgba(${r}, ${g}, ${b}, ${borderA.toFixed(3)})`;
+    el.style.background = `rgba(${r}, ${g}, ${b}, ${bgA.toFixed(3)})`;
+    el.style.boxShadow = `inset 0 0 ${inBlur}px rgba(${r}, ${g}, ${b}, ${inA.toFixed(3)}), 0 0 ${outBlur}px rgba(${r}, ${g}, ${b}, ${outA.toFixed(3)})`;
+  }
+
+  function sampleBaseEffect(effect, nx, ny, cx, cy, col, row, seed, board, phase, isMulti, baseRgb, pulses) {
+    if (effect === "LEDOFF") return [0, 0, 0, 0];
+    if (effect === "NormallyOn") return [baseRgb[0], baseRgb[1], baseRgb[2], 1];
+
+    const pick = (hue) => (isMulti ? hslToRgb(hue, 1, 0.54) : baseRgb);
+
+    if (effect === "GloriousMode") {
+      const rgb = hslToRgb(nx * 0.85 + ny * 0.25 - phase * 0.48, 1, 0.54);
+      return [rgb[0], rgb[1], rgb[2], 1];
+    }
+    if (effect === "Rainbow") {
+      const rgb = hslToRgb(phase * 0.24 - nx * 0.22, 1, 0.54);
+      return [rgb[0], rgb[1], rgb[2], 1];
+    }
+    if (effect === "AcidMode") {
+      const dx = cx - board.widthU * 0.5;
+      const dy = (cy - board.heightU * 0.5) * 1.4;
+      const d = Math.hypot(dx, dy);
+      const plasma = Math.sin(nx * 5.2 + phase * 1.5) + Math.cos(ny * 4.5 - phase * 1.2) + Math.sin(d * 0.55 - phase * 1.8);
+      const rgb = hslToRgb(plasma * 0.22 + phase * 0.16, 1, 0.54);
+      const inten = 0.65 + 0.35 * (0.5 + 0.5 * Math.sin(d * 0.45 - phase * 2.0));
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Wave1") {
+      const w = 0.5 + 0.5 * Math.sin(nx * Math.PI * 2.2 - phase * 2.8);
+      const inten = isMulti ? (0.45 + 0.55 * w) : (0.10 + 0.90 * w * w);
+      const rgb = pick(nx * 0.9 - phase * 0.42);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Wave2") {
+      const w = 0.5 + 0.5 * Math.sin(ny * Math.PI * 2.0 + nx * 1.4 - phase * 2.6);
+      const inten = isMulti ? (0.45 + 0.55 * w) : (0.10 + 0.90 * w * w);
+      const rgb = pick(ny * 0.85 + nx * 0.2 - phase * 0.4);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "SpiralingWave") {
+      const dx = cx - board.widthU * 0.5;
+      const dy = (cy - board.heightU * 0.5) * 1.6;
+      const ang = Math.atan2(dy, dx);
+      const dist = Math.hypot(dx, dy);
+      const sp = ang / (Math.PI * 2) + dist * 0.032 - phase * 0.45;
+      const w = 0.5 + 0.5 * Math.sin(sp * Math.PI * 4);
+      const inten = isMulti ? (0.55 + 0.45 * w) : (0.08 + 0.92 * w * w);
+      const rgb = pick(sp);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Breathing") {
+      const t = phase * 1.65;
+      const cycle = Math.floor(t / (Math.PI * 2));
+      const raw = 0.5 - 0.5 * Math.cos(t);
+      const inten = Math.pow(raw, 1.35);
+      const rgb = pick(cycle * 0.1618);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "HeartbeatSensor") {
+      const t = wrap01(phase * 0.48 - Math.abs(nx - 0.5) * 0.35);
+      const b1 = Math.exp(-Math.pow((t - 0.16) / 0.055, 2));
+      const b2 = 0.78 * Math.exp(-Math.pow((t - 0.31) / 0.065, 2));
+      const inten = Math.min(1, 0.10 + Math.max(b1, b2));
+      const rgb = hslToRgb(0.96 - Math.abs(nx - 0.5) * 0.5 + phase * 0.08, 0.95, 0.52);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "DigitalTimes") {
+      const rate = 0.45 + (seed % 0.35);
+      const cyc = phase * rate + seed * 11.7;
+      const frac = wrap01(cyc);
+      const epoch = Math.floor(cyc);
+      const active = wrap01(Math.sin(epoch * 12.9898 + seed * 78.233) * 43758.5453);
+      const inten = active < 0.44 ? Math.pow(Math.max(0, 1 - frac * 1.65), 1.8) : 0;
+      const rgb = pick(seed + epoch * 0.19);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Matrix2") {
+      const colSeed = wrap01(Math.sin(col * 17.31 + 1.9) * 43758.5453);
+      const colSpd = 2.6 + colSeed * 2.2;
+      const span = board.heightU + 4.5;
+      const head = ((phase * colSpd + colSeed * 19.3) % span) - 1.0;
+      const behind = head - cy;
+      let inten = 0;
+      if (behind >= -0.35 && behind < 3.6) {
+        inten = Math.max(0, 1 - Math.abs(behind) / (behind < 0 ? 0.5 : 3.6));
+        inten = Math.pow(inten, 1.3);
+      }
+      const rgb = pick(col * 0.045 + phase * 0.12);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Matrix3") {
+      const c1 = wrap01(Math.sin(col * 23.7 + 0.5) * 29311.1);
+      const span = board.heightU + 3.2;
+      const d1 = ((phase * (3.1 + c1 * 1.8) + c1 * 13.7) % span) - 0.6 - cy;
+      const d2 = ((phase * (2.4 + (1 - c1) * 1.6) + c1 * 7.1 + span * 0.5) % span) - 0.6 - cy;
+      const tail = (d) => (d >= -0.3 && d < 2.6 ? Math.pow(Math.max(0, 1 - Math.abs(d) / (d < 0 ? 0.45 : 2.6)), 1.25) : 0);
+      const inten = Math.max(tail(d1), tail(d2));
+      const rgb = pick(nx * 0.7 - ny * 0.3 + phase * 0.2);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Pingpong") {
+      const p = Math.abs(wrap01(phase * 0.38) * 2 - 1) * board.widthU;
+      const inten = Math.exp(-Math.pow((cx - p) / 2.2, 2));
+      const rgb = pick(p / board.widthU + phase * 0.15);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+    if (effect === "Surmount") {
+      const edgeDist = Math.abs(nx - 0.5) * 2;
+      const front = 1 - wrap01(phase * 0.55);
+      const diff = edgeDist - front;
+      const wave = Math.exp(-Math.pow(diff / 0.16, 2));
+      const trail = (diff > 0 && diff < 0.38) ? (1 - diff / 0.38) * 0.45 : 0;
+      const inten = Math.min(1, Math.max(wave, trail));
+      const rgb = pick(edgeDist * 0.55 - phase * 0.3);
+      return [rgb[0], rgb[1], rgb[2], inten];
+    }
+
+    if (REACTIVE_EFFECTS.has(effect)) {
+      let ar = 0, ag = 0, ab = 0, sumI = 0;
+      for (const p of pulses) {
+        const age = phase - p.phase;
+        if (age < 0 || age > 3.2) continue;
+        let c = 0;
+        let hueShift = 0;
+        if (effect === "RippleGraff") {
+          const radius = age * 9.5;
+          const d = Math.hypot(cx - p.x, (cy - p.y) * 1.15);
+          const ring = Math.exp(-Math.pow((d - radius) / 1.15, 2));
+          const fade = Math.max(0, 1 - age / 2.6);
+          c = ring * fade;
+          hueShift = d * 0.04;
+        } else if (effect === "PassWithoutTrace") {
+          const d = Math.hypot(cx - p.x, cy - p.y);
+          const hit = d < 0.45 ? 1.0 : (d < 1.15 ? 0.25 * (1 - d / 1.15) : 0);
+          const fade = Math.max(0, 1 - age / 1.75);
+          c = hit * fade * fade;
+        } else if (effect === "FastRunWithoutTrace") {
+          if (Math.abs(cy - p.y) < 0.65) {
+            const dx = Math.abs(cx - p.x);
+            const front = age * 14.0;
+            const behind = front - dx;
+            const streak = (behind >= -0.6 && behind < 4.5) ? Math.max(0, 1 - Math.abs(behind) / (behind < 0 ? 0.7 : 4.5)) : 0;
+            const fade = Math.max(0, 1 - age / 2.2);
+            c = streak * fade;
+            hueShift = dx * 0.035;
+          }
+        } else if (effect === "Kamehemeha") {
+          const onRow = Math.abs(cy - p.y) < 0.65;
+          const onCol = Math.abs(cx - p.x) < 0.75;
+          if (onRow || onCol) {
+            const dist = onRow && onCol ? 0 : (onRow ? Math.abs(cx - p.x) : Math.abs(cy - p.y) * 1.4);
+            const front = age * 16.0;
+            const core = dist < 0.6 ? Math.max(0, 1 - age / 1.1) : 0;
+            const beam = dist <= front + 0.8 ? Math.exp(-Math.max(0, front - dist) * 0.22) * Math.max(0, 1 - age / 1.8) : 0;
+            c = Math.min(1, Math.max(core, beam));
+            hueShift = dist * 0.03;
+          }
+        }
+        if (c > 0.01) {
+          const prgb = pick(p.hue + hueShift);
+          ar += prgb[0] * c;
+          ag += prgb[1] * c;
+          ab += prgb[2] * c;
+          sumI += c;
+        }
+      }
+      if (sumI <= 0.01) return [0, 0, 0, 0];
+      return [Math.round(ar / sumI), Math.round(ag / sumI), Math.round(ab / sumI), Math.min(1, sumI)];
+    }
+
+    return [baseRgb[0], baseRgb[1], baseRgb[2], 1];
+  }
+
+  function pushReactivePulse(keyItem, now, isUser) {
+    if (!keyItem) return;
+    fx.pulses.push({
+      x: keyItem.cx,
+      y: keyItem.cy,
+      phase: fx.phase,
+      hue: wrap01(isUser ? (fx.phase * 0.25 + keyItem.nx * 0.5) : (fx.demoSeq * 0.19))
+    });
+    if (fx.pulses.length > 16) fx.pulses.shift();
+    if (isUser) fx.lastUserPulseTs = now;
+    else fx.lastDemoPulseTs = now;
+  }
+
+  function spawnDemoPulse(now, centerFirst) {
+    if (!fx.keys.length) return;
+    let target = null;
+    if (centerFirst) {
+      target = fx.keyMap.get("KeyG") || fx.keyMap.get("KeyH") || fx.keys[Math.floor(fx.keys.length / 2)];
+    } else {
+      for (let i = 0; i < DEMO_PULSE_KEYS.length; i++) {
+        const id = DEMO_PULSE_KEYS[(fx.demoSeq + i) % DEMO_PULSE_KEYS.length];
+        const hit = fx.keyMap.get(id);
+        if (hit) {
+          target = hit;
+          break;
+        }
+      }
+      if (!target) target = fx.keys[fx.demoSeq % fx.keys.length];
+    }
+    fx.demoSeq++;
+    pushReactivePulse(target, now, false);
+  }
+
+  function needsLightingAnimation() {
+    if (state.activeTab !== "lighting" || !state.data || !state.livePreview || document.hidden) return false;
+    const prof = curProfile();
+    const b = prof.baseLighting;
+    const hasAnimatedBase = b.effect !== "LEDOFF" && b.effect !== "NormallyOn" && b.brightness > 0;
+    const hasBreathingPerKey = (prof.perKeyLighting.brightness ?? 100) > 0
+      && prof.perKeyLighting.keys.some(k => k.breathing);
+    return hasAnimatedBase || hasBreathingPerKey;
+  }
+
+  function stopLightingPreview() {
+    if (fx.rafId) {
+      cancelAnimationFrame(fx.rafId);
+      fx.rafId = 0;
+    }
+    fx.lastTs = 0;
+    const frame = $(".keyboard-frame");
+    if (frame) frame.classList.remove("fx-animating");
+  }
+
+  function renderLightingFrame(now) {
+    if (state.activeTab !== "lighting" || !state.data) return;
+    const prof = curProfile();
+    const board = curBoard();
+    const b = prof.baseLighting;
+    const baseIsOn = b.effect !== "LEDOFF";
+    const baseBright = Math.max(0, Math.min(1, (b.brightness ?? 0) / 100));
+    const isMulti = baseIsOn && (MULTICOLOR_ONLY_EFFECTS.has(b.effect) || (b.effect !== "NormallyOn" && b.multicolor));
+    const baseRgb = hexToRgb(b.color, "#FFFFFF");
+    const pkBright = Math.max(0, Math.min(1, (prof.perKeyLighting.brightness ?? 100) / 100));
+    const perKeyLedMap = new Map(prof.perKeyLighting.keys.map(k => [k.key, k]));
+    const breathMul = 0.16 + 0.84 * Math.pow(0.5 - 0.5 * Math.cos(fx.breathPhase), 1.3);
+    const live = state.livePreview;
+
+    if (live && REACTIVE_EFFECTS.has(b.effect) && baseBright > 0) {
+      const spd = 0.25 + ((b.speed ?? 50) / 100) * 1.95;
+      const demoGap = Math.max(480, 1250 / spd);
+      if (now - fx.lastUserPulseTs > 2500 && (fx.pulses.length === 0 || now - fx.lastDemoPulseTs >= demoGap)) {
+        spawnDemoPulse(now, fx.pulses.length === 0);
+      }
+      fx.pulses = fx.pulses.filter(p => fx.phase - p.phase <= 3.5);
+    }
+
+    const stripSpecs = [
+      { sel: "#sideStripLeft", cx: 0, nx: 0, col: 0 },
+      { sel: "#sideStripRight", cx: board.widthU, nx: 1, col: Math.floor(board.widthU) }
+    ];
+    for (const sp of stripSpecs) {
+      const strip = $(sp.sel);
+      if (!strip) continue;
+      if (!baseIsOn || baseBright <= 0) {
+        strip.style.background = "";
+        strip.style.boxShadow = "";
+      } else if (!live) {
+        if (isMulti) {
+          strip.style.background = "linear-gradient(180deg, #ff3b30, #ffd60a, #30d158, #0a84ff, #bf5af2)";
+          strip.style.boxShadow = `0 0 ${Math.round(10 * baseBright)}px rgba(10, 132, 255, ${(0.55 * baseBright).toFixed(3)})`;
+        } else {
+          strip.style.background = mixStripColor(baseRgb, baseBright);
+          strip.style.boxShadow = `0 0 ${Math.round(10 * baseBright)}px rgba(${baseRgb[0]}, ${baseRgb[1]}, ${baseRgb[2]}, ${(0.65 * baseBright).toFixed(3)})`;
+        }
+      } else {
+        const yFracs = [0.12, 0.5, 0.88];
+        const stops = yFracs.map(yf => {
+          const cy = yf * board.heightU;
+          const s = sampleBaseEffect(b.effect, sp.nx, yf, sp.cx, cy, sp.col, Math.round(cy), sp.nx * 0.5 + yf * 0.3, board, fx.phase, isMulti, baseRgb, fx.pulses);
+          return { rgb: [s[0], s[1], s[2]], i: s[3] * baseBright };
+        });
+        strip.style.background = `linear-gradient(180deg, ${mixStripColor(stops[0].rgb, stops[0].i)}, ${mixStripColor(stops[1].rgb, stops[1].i)}, ${mixStripColor(stops[2].rgb, stops[2].i)})`;
+        const mid = stops[1];
+        strip.style.boxShadow = mid.i > 0.02
+          ? `0 0 ${Math.round(12 * mid.i)}px rgba(${mid.rgb[0]}, ${mid.rgb[1]}, ${mid.rgb[2]}, ${(0.72 * mid.i).toFixed(3)})`
+          : "";
+      }
+    }
+
+    if (fx.badge) {
+      const badgeLed = perKeyLedMap.get("Badge");
+      const bar = fx.badge.bar;
+      if (badgeLed) {
+        const rgb = hexToRgb(badgeLed.color, "#FF3B30");
+        const bi = pkBright * (live && badgeLed.breathing ? breathMul : 1);
+        fx.badge.el.style.borderColor = `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(0.38 + 0.62 * bi).toFixed(3)})`;
+        if (bar) {
+          bar.style.background = mixStripColor(rgb, bi);
+          bar.style.boxShadow = bi > 0.02
+            ? `0 0 ${Math.round(9 * bi)}px rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${(0.82 * bi).toFixed(3)})`
+            : "";
+        }
+      } else {
+        fx.badge.el.style.borderColor = "";
+        if (bar) {
+          if (!baseIsOn || baseBright <= 0) {
+            bar.style.background = "";
+            bar.style.boxShadow = "";
+          } else if (!live) {
+            if (isMulti) {
+              bar.style.background = "linear-gradient(90deg, #ff3b30, #ffd60a, #30d158, #0a84ff, #bf5af2)";
+              bar.style.boxShadow = `0 0 ${Math.round(8 * baseBright)}px rgba(10, 132, 255, ${(0.6 * baseBright).toFixed(3)})`;
+            } else {
+              bar.style.background = mixStripColor(baseRgb, baseBright);
+              bar.style.boxShadow = `0 0 ${Math.round(8 * baseBright)}px rgba(${baseRgb[0]}, ${baseRgb[1]}, ${baseRgb[2]}, ${(0.75 * baseBright).toFixed(3)})`;
+            }
+          } else {
+            const s = sampleBaseEffect(b.effect, fx.badge.nx, fx.badge.ny, fx.badge.cx, fx.badge.cy, fx.badge.col, fx.badge.row, fx.badge.seed, board, fx.phase, isMulti, baseRgb, fx.pulses);
+            const bi = s[3] * baseBright;
+            bar.style.background = mixStripColor([s[0], s[1], s[2]], bi);
+            bar.style.boxShadow = bi > 0.02
+              ? `0 0 ${Math.round(9 * bi)}px rgba(${s[0]}, ${s[1]}, ${s[2]}, ${(0.82 * bi).toFixed(3)})`
+              : "";
+          }
+        }
+      }
+    }
+
+    for (const item of fx.keys) {
+      const led = perKeyLedMap.get(item.id);
+      if (led) {
+        const rgb = hexToRgb(led.color, "#FF3B30");
+        const ki = pkBright * (live && led.breathing ? breathMul : 1);
+        paintKeyGlow(item.el, rgb, ki, true);
+      } else if (!baseIsOn || baseBright <= 0) {
+        paintKeyGlow(item.el, [0, 0, 0], 0, false);
+      } else if (!live) {
+        if (b.effect === "NormallyOn") {
+          paintKeyGlow(item.el, baseRgb, baseBright * 0.72, false);
+        } else {
+          paintKeyGlow(item.el, [0, 0, 0], 0, false);
+        }
+      } else {
+        const s = sampleBaseEffect(b.effect, item.nx, item.ny, item.cx, item.cy, item.col, item.row, item.seed, board, fx.phase, isMulti, baseRgb, fx.pulses);
+        paintKeyGlow(item.el, [s[0], s[1], s[2]], s[3] * baseBright, false);
+      }
+    }
+  }
+
+  function lightingTick(now) {
+    if (!needsLightingAnimation()) {
+      stopLightingPreview();
+      if (state.activeTab === "lighting" && state.data) renderLightingFrame(now);
+      return;
+    }
+    if (fx.lastTs) {
+      const dt = Math.min(0.1, (now - fx.lastTs) / 1000);
+      const spd = 0.25 + ((curProfile().baseLighting.speed ?? 50) / 100) * 1.95;
+      fx.phase += dt * spd;
+      fx.breathPhase += dt * 2.2;
+    }
+    fx.lastTs = now;
+    if (now - fx.lastRenderTs >= 32) {
+      fx.lastRenderTs = now;
+      renderLightingFrame(now);
+    }
+    fx.rafId = requestAnimationFrame(lightingTick);
+  }
+
+  function syncLightingPreviewLoop() {
+    const animate = needsLightingAnimation();
+    const frame = $(".keyboard-frame");
+    if (animate) {
+      if (frame) frame.classList.add("fx-animating");
+      if (!fx.rafId) {
+        fx.lastTs = 0;
+        fx.lastRenderTs = 0;
+        fx.rafId = requestAnimationFrame(lightingTick);
+      }
+    } else {
+      stopLightingPreview();
+    }
   }
 
   function markDirty(section, isDirty = true) {
@@ -339,6 +805,10 @@
     grid.style.width = `calc(${board.widthU} * (var(--u) + var(--gap)) - var(--gap))`;
     grid.style.height = `calc(${board.heightU} * (var(--u) + var(--gap)) + 6px)`;
     grid.innerHTML = "";
+    fx.keys = [];
+    fx.badge = null;
+    fx.keyMap.clear();
+    fx.pulses = [];
 
     for (const k of board.keys) {
       const el = document.createElement("div");
@@ -348,6 +818,13 @@
       el.style.top = `calc(${k.y} * (var(--u) + var(--gap)) + 6px)`;
       el.style.width = `calc(${k.w} * var(--u) + ${k.w - 1} * var(--gap))`;
       el.style.height = `calc(${k.h} * var(--u) + ${k.h - 1} * var(--gap))`;
+
+      const cx = k.x + k.w * 0.5;
+      const cy = k.y + k.h * 0.5;
+      const nx = cx / board.widthU;
+      const ny = cy / board.heightU;
+      const col = Math.floor(cx);
+      const row = Math.round(k.y);
 
       if (k.decor === "badge") {
         el.innerHTML = `<span>${escHtml(k.label)}</span><span class="badge-led" id="badgeLedBar"></span>`;
@@ -363,6 +840,7 @@
             applyBrushToKey("Badge");
           }
         });
+        fx.badge = { id: k.id, el, bar: el.querySelector("#badgeLedBar"), cx, cy, nx, ny, col, row, seed: keySeed(k.id) };
       } else if (k.decor) {
         el.textContent = k.label;
       } else {
@@ -376,16 +854,12 @@
             applyBrushToKey(k.id);
           }
         });
+        const item = { id: k.id, el, cx, cy, nx, ny, col, row, seed: keySeed(k.id) };
+        fx.keys.push(item);
+        fx.keyMap.set(k.id, item);
       }
       grid.appendChild(el);
     }
-
-    window.addEventListener("mouseup", () => {
-      if (state.isDraggingPaint) {
-        state.isDraggingPaint = false;
-        saveLocalOnly().catch(() => {});
-      }
-    });
   }
 
   function onKeyMouseDown(keyId, e) {
@@ -443,27 +917,15 @@
     kb.toggles.forEach(x => kbMap.set(x.triggerKey, "TGL"));
     kb.dks.forEach(x => kbMap.set(x.triggerKey, "DKS"));
 
-    const b = prof.baseLighting;
-    const baseIsOn = b.effect !== "LEDOFF";
-    const baseIsRainbow = baseIsOn && (MULTICOLOR_ONLY_EFFECTS.has(b.effect) || (b.effect !== "NormallyOn" && b.multicolor));
-    const chassisCol = safeHex(b.color, "#FFFFFF");
-
-    ["#sideStripLeft", "#sideStripRight"].forEach(sel => {
-      const strip = $(sel);
-      if (!strip) return;
-      if (state.activeTab === "lighting" && baseIsOn) {
-        if (baseIsRainbow) {
-          strip.style.background = "linear-gradient(180deg, #ff3b30, #ffd60a, #30d158, #0a84ff, #bf5af2)";
-          strip.style.boxShadow = "0 0 10px rgba(10, 132, 255, 0.55)";
-        } else {
-          strip.style.background = chassisCol;
-          strip.style.boxShadow = `0 0 10px ${chassisCol}aa`;
-        }
-      } else {
+    if (state.activeTab !== "lighting") {
+      stopLightingPreview();
+      ["#sideStripLeft", "#sideStripRight"].forEach(sel => {
+        const strip = $(sel);
+        if (!strip) return;
         strip.style.background = "";
         strip.style.boxShadow = "";
-      }
-    });
+      });
+    }
 
     for (const k of curBoard().keys) {
       const el = $(`.keycap[data-key="${k.id}"]`);
@@ -475,27 +937,14 @@
         const badgeLed = perKeyLedMap.get("Badge");
         if (state.activeTab === "lighting" && badgeLed) {
           const bCol = safeHex(badgeLed.color, "#FF3B30");
-          el.style.borderColor = bCol;
           el.title = `Badge LED: ${bCol}${badgeLed.breathing ? " (Breathing)" : ""}`;
-          if (bar) {
-            bar.style.background = bCol;
-            bar.style.boxShadow = `0 0 8px ${bCol}cc`;
-          }
         } else {
-          el.style.borderColor = "";
           el.title = state.activeTab === "lighting"
             ? "Badge LED (follows Base; click to paint custom color)"
             : "Badge LED";
-          if (bar) {
-            if (state.activeTab === "lighting" && baseIsOn) {
-              if (baseIsRainbow) {
-                bar.style.background = "linear-gradient(90deg, #ff3b30, #ffd60a, #30d158, #0a84ff, #bf5af2)";
-                bar.style.boxShadow = "0 0 8px rgba(10, 132, 255, 0.6)";
-              } else {
-                bar.style.background = chassisCol;
-                bar.style.boxShadow = `0 0 8px ${chassisCol}cc`;
-              }
-            } else {
+          if (state.activeTab !== "lighting") {
+            el.style.borderColor = "";
+            if (bar) {
               bar.style.background = "";
               bar.style.boxShadow = "";
             }
@@ -506,9 +955,11 @@
       if (k.decor) continue;
 
       el.className = "keycap";
-      el.style.background = "";
-      el.style.boxShadow = "";
-      el.style.borderColor = "";
+      if (state.activeTab !== "lighting") {
+        el.style.background = "";
+        el.style.boxShadow = "";
+        el.style.borderColor = "";
+      }
       el.title = k.label;
       const boltEl = el.querySelector(".key-bolt");
       const valEl = el.querySelector(".key-val");
@@ -547,15 +998,8 @@
         const led = perKeyLedMap.get(k.id);
         if (led) {
           const col = safeHex(led.color, "#FF3B30");
-          el.style.borderColor = col;
-          el.style.background = `${col}33`;
-          el.style.boxShadow = `inset 0 0 10px ${col}55`;
           el.title = `${k.label}: ${col}${led.breathing ? " (Breathing)" : ""}`;
           valEl.innerHTML = `<span style="color:${col};font-size:8.5px">${led.breathing ? "BRTH" : "LED"}</span>`;
-        } else if (prof.baseLighting.effect === "NormallyOn") {
-          const baseCol = safeHex(prof.baseLighting.color, "#FFFFFF");
-          el.style.borderColor = `${baseCol}66`;
-          el.style.background = `${baseCol}18`;
         }
       } else if (state.activeTab === "keybindings") {
         if (state.kbSelectedKey === k.id) el.classList.add("selected");
@@ -566,6 +1010,11 @@
           valEl.innerHTML = `<span class="key-kb-tag">${escHtml(tag)}</span>`;
         }
       }
+    }
+
+    if (state.activeTab === "lighting") {
+      renderLightingFrame(performance.now());
+      syncLightingPreviewLoop();
     }
   }
 
@@ -607,7 +1056,17 @@
       clr.onclick = () => { state.selectedKeys.clear(); renderKeyboard(); renderActuationPanel(); };
       quick.appendChild(clr);
     } else if (state.activeTab === "lighting") {
-      left.innerHTML = `<span class="muted">Click or drag keys (or Badge) to ${state.brushMode === "paint" ? "paint" : "erase"} per-key overrides</span>`;
+      const isReactive = state.data && state.livePreview && REACTIVE_EFFECTS.has(curProfile().baseLighting.effect);
+      const verb = state.brushMode === "paint" ? "paint" : "erase";
+      left.innerHTML = isReactive
+        ? `<span class="muted">Type any key to trigger preview - click or drag to ${verb} overrides</span>`
+        : `<span class="muted">Click or drag keys (or Badge) to ${verb} per-key overrides</span>`;
+      right.innerHTML = `<label class="chk"><input type="checkbox" id="chkLivePreview" ${state.livePreview ? "checked" : ""}/> Live Preview</label>`;
+      $("#chkLivePreview").onchange = (e) => {
+        state.livePreview = e.target.checked;
+        renderToolbarAndQuickBar();
+        renderKeyboard();
+      };
       const lbl = document.createElement("span");
       lbl.className = "quick-label";
       lbl.textContent = state.brushMode === "paint" ? "Paint:" : "Erase:";
@@ -1016,6 +1475,17 @@
       }
     };
 
+    window.addEventListener("mouseup", () => {
+      if (state.isDraggingPaint) {
+        state.isDraggingPaint = false;
+        saveLocalOnly().catch(() => {});
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      syncLightingPreviewLoop();
+    });
+
     window.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeMoreMenu();
@@ -1025,12 +1495,23 @@
           renderActuationPanel();
         }
       }
-      if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && state.activeTab === "actuation") {
+      const isBaseEffectSelect = e.target.id === "baseEffect";
+      if (e.target.tagName === "INPUT" || (e.target.tagName === "SELECT" && !isBaseEffectSelect)) return;
+      if (!isBaseEffectSelect && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && state.activeTab === "actuation") {
         e.preventDefault();
         curBoard().keys.filter(k => !k.decor).forEach(k => state.selectedKeys.add(k.id));
         renderKeyboard();
         renderActuationPanel();
+      } else if (state.activeTab === "lighting" && state.livePreview && state.data && !e.repeat) {
+        if (REACTIVE_EFFECTS.has(curProfile().baseLighting.effect)) {
+          if (isBaseEffectSelect && ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape", "Tab"].includes(e.key)) return;
+          const hit = fx.keyMap.get(e.code);
+          if (hit) {
+            if (isBaseEffectSelect) e.preventDefault();
+            pushReactivePulse(hit, performance.now(), true);
+            renderLightingFrame(performance.now());
+          }
+        }
       }
     });
 
@@ -1063,6 +1544,7 @@
         };
         markDirty("lighting", true);
         saveLocalOnly().catch(() => {});
+        renderToolbarAndQuickBar();
         renderKeyboard();
         renderLightingPanel();
         toast(`Loaded ${p.label} preset.`);
@@ -1121,10 +1603,22 @@
     $("#baseEffect").onchange = (e) => {
       const b = curProfile().baseLighting;
       b.effect = e.target.value;
+      if (b.effect !== "LEDOFF") {
+        if ((b.brightness ?? 0) === 0) b.brightness = 75;
+        if (!MULTICOLOR_ONLY_EFFECTS.has(b.effect) && safeHex(b.color, "#000000").toUpperCase() === "#000000") {
+          b.color = "#E6EDF7";
+        }
+      }
       if (b.effect === "NormallyOn") b.multicolor = false;
       else if (MULTICOLOR_ONLY_EFFECTS.has(b.effect)) b.multicolor = true;
+      fx.pulses = [];
+      if (REACTIVE_EFFECTS.has(b.effect)) {
+        fx.lastUserPulseTs = 0;
+        spawnDemoPulse(performance.now(), true);
+      }
       markDirty("lighting", true);
       saveLocalOnly().catch(() => {});
+      renderToolbarAndQuickBar();
       renderKeyboard();
       renderLightingPanel();
     };
@@ -1150,12 +1644,14 @@
       curProfile().baseLighting.multicolor = e.target.checked;
       markDirty("lighting", true);
       saveLocalOnly().catch(() => {});
+      renderKeyboard();
       renderLightingPanel();
     };
     $("#baseBrightness").oninput = (e) => {
       curProfile().baseLighting.brightness = Number(e.target.value);
       $("#lblBaseBright").textContent = `${e.target.value}%`;
       markDirty("lighting", true);
+      renderKeyboard();
       renderLightingPanel();
     };
     $("#baseBrightness").onchange = () => saveLocalOnly().catch(() => {});
@@ -1181,6 +1677,7 @@
       curProfile().perKeyLighting.brightness = Number(e.target.value);
       $("#lblPerKeyBright").textContent = `${e.target.value}%`;
       markDirty("lighting", true);
+      renderKeyboard();
     };
     $("#perKeyBrightness").onchange = () => saveLocalOnly().catch(() => {});
 
