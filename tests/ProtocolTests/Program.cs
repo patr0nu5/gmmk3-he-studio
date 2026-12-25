@@ -238,19 +238,77 @@ void AssertEq<T>(T expected, T actual, string name)
 {
     string layoutPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "wwwroot", "keyboard-layout.js"));
     string js = File.ReadAllText(layoutPath);
-    foreach (Match m in Regex.Matches(js, @"\{\s*id:\s*""([^""]+)""([^}]*)\}"))
+    (string VarName, string LayoutId)[] boards = [("keys100", "100"), ("keys75", "75"), ("keys65", "65")];
+    foreach (var (varName, layoutId) in boards)
     {
-        string id = m.Groups[1].Value;
-        string rest = m.Groups[2].Value;
-        if (rest.Contains("decor:")) continue;
-        if (rest.Contains("x:"))
+        var block = Regex.Match(js, $@"const\s+{varName}\s*=\s*\[(.*?)\];", RegexOptions.Singleline);
+        AssertEq(true, block.Success, $"Found {varName} in keyboard-layout.js");
+        var keyMap = Protocol.GetPhysicalKeyMap(layoutId);
+        int count = 0;
+        foreach (Match m in Regex.Matches(block.Groups[1].Value, @"\{\s*id:\s*""([^""]+)""([^}]*)\}"))
         {
-            AssertEq(true, Protocol.PhysicalKeyMap.ContainsKey(id), $"Layout key {id} in PhysicalKeyMap");
+            string id = m.Groups[1].Value;
+            string rest = m.Groups[2].Value;
+            if (rest.Contains("decor:")) continue;
+            count++;
+            AssertEq(true, keyMap.ContainsKey(id), $"Layout {layoutId} key {id} in PhysicalKeyMap");
+            if (id != "Fn")
+            {
+                AssertEq(true, Protocol.HidKeyCodeMap.ContainsKey(id), $"Layout {layoutId} key {id} in HidKeyCodeMap");
+            }
         }
-        if (id != "Fn" && id != "")
+        AssertEq(keyMap.Count, count, $"Layout {layoutId} key count matches PhysicalKeyMap");
+    }
+
+    AssertEq((byte)77, Protocol.GetPhysicalKeyMap("75")["ArrowLeft"], "75% ArrowLeft=77");
+    AssertEq((byte)83, Protocol.GetPhysicalKeyMap("75")["ArrowDown"], "75% ArrowDown=83");
+    AssertEq((byte)89, Protocol.GetPhysicalKeyMap("75")["ArrowRight"], "75% ArrowRight=89");
+    AssertEq((byte)85, Protocol.GetPhysicalKeyMap("75")["Delete"], "75% Delete=85");
+    AssertEq((byte)88, Protocol.GetPhysicalKeyMap("75")["End"], "75% End=88");
+    AssertEq((byte)1, Protocol.GetPhysicalKeyMap("65")["Escape"], "65% Escape=1");
+    AssertEq((byte)87, Protocol.GetPhysicalKeyMap("65")["PageUp"], "65% PageUp=87");
+    AssertEq((byte)88, Protocol.GetPhysicalKeyMap("65")["PageDown"], "65% PageDown=88");
+    AssertEq(102, Protocol.GetBadgeLedIndex("100"), "100% Badge=102");
+    AssertEq(84, Protocol.GetBadgeLedIndex("75"), "75% Badge=84");
+    AssertEq(86, Protocol.GetBadgeLedIndex("65"), "65% Badge=86");
+
+    var (c75, m75) = Protocol.BuildPerKeyLightingReports(new PerKeyLightingConfig
+    {
+        Keys = [new PerKeyLedEntry { Key = "Badge", Color = "#112233", Breathing = false }]
+    }, "75");
+    AssertEq((byte)0x11, c75[4][9 + 28], "75% Badge R at slot 84");
+    AssertEq((byte)1, m75[1][9 + 28], "75% Badge mode at slot 84");
+}
+
+{
+    var (maxMain, _) = Protocol.BuildBaseLightingReports(new BaseLightingConfig
+    {
+        Effect = "NormallyOn",
+        Color = "#FFFFFF",
+        Brightness = 100,
+        Speed = 50
+    });
+    AssertEq((byte)19, maxMain[4], "100% brightness sends level 19 (avoids dimmer level 20)");
+    var parsed19 = Protocol.ParseBaseLightingResponse(0x87, [0x00, 0x87, 0x07, 0x0A, 19, 0x09, 0xFF, 0xFF, 0xFF]);
+    AssertEq(100, parsed19?.Brightness, "Parse level 19 -> 100%");
+    var parsed20 = Protocol.ParseBaseLightingResponse(0x87, [0x00, 0x87, 0x07, 0x0A, 20, 0x09, 0xB4, 0xB4, 0xB4]);
+    AssertEq(100, parsed20?.Brightness, "Parse legacy level 20 -> 100%");
+
+    foreach (var kv in Protocol.ReverseEffectMap)
+    {
+        var (pkt, _) = Protocol.BuildBaseLightingReports(new BaseLightingConfig
         {
-            AssertEq(true, Protocol.HidKeyCodeMap.ContainsKey(id), $"Key {id} in HidKeyCodeMap");
-        }
+            Effect = kv.Value,
+            Color = "#123456",
+            Brightness = 75,
+            Speed = 50
+        });
+        AssertEq(kv.Key, pkt[2], $"Effect {kv.Value} wire byte={kv.Key}");
+        byte[] resp = new byte[65];
+        resp[1] = 0x87;
+        Array.Copy(pkt, 2, resp, 2, 7);
+        var back = Protocol.ParseBaseLightingResponse(0x87, resp);
+        AssertEq(kv.Value, back?.Effect, $"Effect {kv.Value} round-trip");
     }
 }
 

@@ -125,6 +125,7 @@ public sealed class DeviceStatusDto
 {
     public bool Connected { get; set; }
     public string Model { get; set; } = "GMMK 3 HE 100 Wired ANSI";
+    public string Layout { get; set; } = "100";
     public string? VidPid { get; set; }
     public string? FeaturePath { get; set; }
     public string? InputPath { get; set; }

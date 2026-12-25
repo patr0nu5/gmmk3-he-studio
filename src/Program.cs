@@ -275,12 +275,11 @@ app.MapPost("/api/apply/actuation", async (StudioData data, ProfileStore store, 
         ), Protocol.DefaultDelayMs, $"Global Actuation {act.Global.PressMm:0.0}mm RT={(act.Global.RapidTrigger ? "ON" : "OFF")}")
     };
 
+    string layout = hid.GetConnectedLayout();
+    var keyMap = Protocol.GetPhysicalKeyMap(layout);
     foreach (var k in act.PerKey)
     {
-        if (!Protocol.PhysicalKeyMap.TryGetValue(k.Key, out byte phys))
-        {
-            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key: {k.Key}" });
-        }
+        if (!keyMap.TryGetValue(k.Key, out byte phys)) continue;
         steps.Add((
             Protocol.BuildActuationReport(
                 p, l, isPerKey: true, physicalKey: phys,
@@ -314,7 +313,7 @@ app.MapPost("/api/apply/lighting", async (StudioData data, bool? baseOnly, bool?
 
     if (doPerKey)
     {
-        var (colorPages, modePages) = Protocol.BuildPerKeyLightingReports(prof.PerKeyLighting);
+        var (colorPages, modePages) = Protocol.BuildPerKeyLightingReports(prof.PerKeyLighting, hid.GetConnectedLayout());
         for (int i = 0; i < colorPages.Count; i++)
         {
             steps.Add((colorPages[i], Protocol.PerKeyColorDelayMs, $"Per-Key Color Page {i + 1}/9"));
@@ -339,20 +338,19 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
     var kb = prof.Layers[l].Keybindings;
 
     var steps = new List<(byte[], int, string)>();
+    var keyMap = Protocol.GetPhysicalKeyMap(hid.GetConnectedLayout());
     byte[] zero4 = [0, 0, 0, 0];
 
     foreach (var r in kb.Remaps)
     {
-        if (!Protocol.PhysicalKeyMap.TryGetValue(r.SourceKey, out byte phys))
-            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown remap source key: {r.SourceKey}" });
+        if (!keyMap.TryGetValue(r.SourceKey, out byte phys)) continue;
         byte[] code4 = Protocol.EncodeDeviceKeyCode(r.TargetKey, r.Modifier1, r.Modifier2);
         steps.Add((Protocol.BuildSetKeystroke(p, l, phys, code4, 0), Protocol.DefaultDelayMs, $"Remap {r.SourceKey} -> {r.TargetKey}"));
     }
 
     foreach (var mt in kb.ModTaps)
     {
-        if (!Protocol.PhysicalKeyMap.TryGetValue(mt.TriggerKey, out byte phys))
-            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown Mod-Tap key: {mt.TriggerKey}" });
+        if (!keyMap.TryGetValue(mt.TriggerKey, out byte phys)) continue;
         byte[] hold4 = Protocol.EncodeDeviceKeyCode(string.IsNullOrEmpty(mt.HoldKey) ? mt.TriggerKey : mt.HoldKey);
         byte[] tap4 = Protocol.EncodeDeviceKeyCode(mt.TapKey);
         steps.Add((Protocol.BuildSetKeystroke(p, l, phys, hold4, 0), Protocol.ComplexKeystrokeDelayMs, $"Mod-Tap {mt.TriggerKey} hold={mt.HoldKey}"));
@@ -364,8 +362,7 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
 
     foreach (var tg in kb.Toggles)
     {
-        if (!Protocol.PhysicalKeyMap.TryGetValue(tg.TriggerKey, out byte phys))
-            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown Toggle key: {tg.TriggerKey}" });
+        if (!keyMap.TryGetValue(tg.TriggerKey, out byte phys)) continue;
         byte[] tog4 = Protocol.EncodeDeviceKeyCode(tg.ToggleKey);
         byte[] base4 = Protocol.EncodeDeviceKeyCode(tg.TriggerKey);
         steps.Add((Protocol.BuildSetKeystroke(p, l, phys, tog4, 0), Protocol.ComplexKeystrokeDelayMs, $"Toggle {tg.TriggerKey} action={tg.ToggleKey}"));
@@ -377,8 +374,7 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
 
     foreach (var dks in kb.Dks)
     {
-        if (!Protocol.PhysicalKeyMap.TryGetValue(dks.TriggerKey, out byte phys))
-            return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown DKS key: {dks.TriggerKey}" });
+        if (!keyMap.TryGetValue(dks.TriggerKey, out byte phys)) continue;
         (byte Sub, DksPointAction? Act, string Name)[] points =
         [
             (0, dks.StageOnePress, "Stage1Press"),
@@ -408,8 +404,9 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
 
 app.MapPost("/api/keybindings/clear", async (ClearBindingRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
 {
-    if (!Protocol.PhysicalKeyMap.TryGetValue(req.Key, out byte phys))
-        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key: {req.Key}" });
+    var keyMap = Protocol.GetPhysicalKeyMap(hid.GetConnectedLayout());
+    if (!keyMap.TryGetValue(req.Key, out byte phys))
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key for active layout: {req.Key}" });
 
     int p = Math.Clamp(req.ProfileIndex, 0, 2);
     int l = Math.Clamp(req.LayerIndex, 0, 2);

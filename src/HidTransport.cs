@@ -55,6 +55,12 @@ public sealed class HidTransport : IDisposable
 
     public bool VisualizationActive => _vizActive;
 
+    public string GetConnectedLayout()
+    {
+        var (_, _, spec) = FindInterface(VendorUsagePage, FeatureUsage);
+        return spec?.Layout ?? "100";
+    }
+
     #region Win32 Interop
 
     [StructLayout(LayoutKind.Sequential)]
@@ -325,7 +331,8 @@ public sealed class HidTransport : IDisposable
         var status = new DeviceStatusDto
         {
             Connected = featPath is not null,
-            Model = spec?.Name ?? "GMMK 3 HE 100 Wired ANSI",
+            Model = spec?.Name ?? "GMMK 3 HE Wired ANSI",
+            Layout = spec?.Layout ?? "100",
             VidPid = spec?.Filter,
             FeaturePath = featPath,
             InputPath = inPath,
@@ -340,7 +347,7 @@ public sealed class HidTransport : IDisposable
 
         if (featPath is null)
         {
-            status.Error = "No supported GMMK 3 HE / PRO HE 100 Wired ANSI keyboard detected on USB.";
+            status.Error = "No supported GMMK 3 HE / PRO HE Wired ANSI (100%, 75%, or 65%) keyboard detected on USB.";
             return status;
         }
 

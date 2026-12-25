@@ -1,5 +1,6 @@
 (() => {
-  const LAYOUT = window.GMMK3_LAYOUT;
+  const LAYOUTS = window.GMMK3_LAYOUTS;
+  const MULTICOLOR_ONLY_EFFECTS = new Set(["GloriousMode", "AcidMode", "Rainbow", "HeartbeatSensor"]);
 
   const ACTUATION_PRESETS = {
     balanced: {
@@ -116,6 +117,7 @@
     data: null,
     status: null,
     lastPollStats: null,
+    layoutId: "100",
     activeTab: "actuation",
     selectedKeys: new Set(),
     showKeyValues: true,
@@ -187,7 +189,10 @@
   function setBusy(busy, label = "") {
     state.busy = busy;
     $$("button").forEach(b => {
-      if (b.id !== "btnToggleLog" && b.id !== "btnClearLog" && b.id !== "btnCloseLog") b.disabled = busy;
+      if (b.id !== "btnToggleLog" && b.id !== "btnClearLog" && b.id !== "btnCloseLog") {
+        if (b.dataset.layout && state.status?.connected) b.disabled = true;
+        else b.disabled = busy;
+      }
     });
     $("#progressWrap").hidden = !busy;
     if (busy) {
@@ -196,6 +201,26 @@
     } else if (state.lastPollStats) {
       renderPollingStats(state.lastPollStats);
     }
+  }
+
+  function curBoard() {
+    return LAYOUTS.boards[state.layoutId] || LAYOUTS.boards["100"];
+  }
+
+  function setActiveLayout(layoutId) {
+    if (!LAYOUTS.boards[layoutId] || state.layoutId === layoutId) {
+      $$("[data-layout]").forEach(b => b.classList.toggle("active", b.dataset.layout === state.layoutId));
+      return;
+    }
+    state.layoutId = layoutId;
+    const validIds = new Set(curBoard().keys.filter(k => !k.decor).map(k => k.id));
+    for (const k of [...state.selectedKeys]) {
+      if (!validIds.has(k)) state.selectedKeys.delete(k);
+    }
+    if (state.kbSelectedKey && !validIds.has(state.kbSelectedKey)) state.kbSelectedKey = null;
+    $$("[data-layout]").forEach(b => b.classList.toggle("active", b.dataset.layout === state.layoutId));
+    initKeyboardGrid();
+    renderAll();
   }
 
   function curProfile() {
@@ -219,6 +244,14 @@
   function renderStatus() {
     const s = state.status;
     if (!s) return;
+
+    if (s.connected && s.layout && LAYOUTS.boards[s.layout] && state.layoutId !== s.layout) {
+      setActiveLayout(s.layout);
+    }
+    $$("[data-layout]").forEach(b => {
+      b.classList.toggle("active", b.dataset.layout === state.layoutId);
+      b.disabled = !!(s.connected && s.layout);
+    });
 
     $("#connDot").className = `brand-dot ${s.connected ? "online" : "offline"}`;
     const shortModel = (s.model || "GMMK 3 HE").replace(" Wired ANSI", "");
@@ -299,12 +332,15 @@
   }
 
   function initKeyboardGrid() {
+    const board = curBoard();
+    const frame = $(".keyboard-frame");
+    frame.className = `keyboard-frame layout-${board.id}`;
     const grid = $("#keyboardGrid");
-    grid.style.width = `calc(${LAYOUT.widthU} * (var(--u) + var(--gap)) - var(--gap))`;
-    grid.style.height = `calc(${LAYOUT.heightU} * (var(--u) + var(--gap)) + 6px)`;
+    grid.style.width = `calc(${board.widthU} * (var(--u) + var(--gap)) - var(--gap))`;
+    grid.style.height = `calc(${board.heightU} * (var(--u) + var(--gap)) + 6px)`;
     grid.innerHTML = "";
 
-    for (const k of LAYOUT.keys) {
+    for (const k of board.keys) {
       const el = document.createElement("div");
       el.className = "keycap" + (k.decor ? ` decor-${k.decor}` : "");
       el.dataset.key = k.id;
@@ -409,7 +445,7 @@
 
     const b = prof.baseLighting;
     const baseIsOn = b.effect !== "LEDOFF";
-    const baseIsRainbow = baseIsOn && b.effect !== "NormallyOn" && b.multicolor;
+    const baseIsRainbow = baseIsOn && (MULTICOLOR_ONLY_EFFECTS.has(b.effect) || (b.effect !== "NormallyOn" && b.multicolor));
     const chassisCol = safeHex(b.color, "#FFFFFF");
 
     ["#sideStripLeft", "#sideStripRight"].forEach(sel => {
@@ -429,7 +465,7 @@
       }
     });
 
-    for (const k of LAYOUT.keys) {
+    for (const k of curBoard().keys) {
       const el = $(`.keycap[data-key="${k.id}"]`);
       if (!el) continue;
 
@@ -551,13 +587,15 @@
       lbl.textContent = "Select:";
       quick.appendChild(lbl);
 
+      const boardKeys = curBoard().keys.filter(k => !k.decor);
       QUICK_GROUPS.forEach(g => {
+        if (!boardKeys.some(k => k.groups.includes(g.id))) return;
         const b = document.createElement("button");
         b.className = "btn btn-ghost btn-xs";
         b.textContent = g.label;
         b.onclick = () => {
           state.selectedKeys.clear();
-          LAYOUT.keys.filter(k => !k.decor && k.groups.includes(g.id)).forEach(k => state.selectedKeys.add(k.id));
+          boardKeys.filter(k => k.groups.includes(g.id)).forEach(k => state.selectedKeys.add(k.id));
           renderKeyboard();
           renderActuationPanel();
         };
@@ -575,12 +613,14 @@
       lbl.textContent = state.brushMode === "paint" ? "Paint:" : "Erase:";
       quick.appendChild(lbl);
 
+      const boardKeys = curBoard().keys.filter(k => !k.decor);
       QUICK_GROUPS.forEach(g => {
+        if (!boardKeys.some(k => k.groups.includes(g.id))) return;
         const b = document.createElement("button");
         b.className = "btn btn-ghost btn-xs";
         b.textContent = g.label;
         b.onclick = () => {
-          LAYOUT.keys.filter(k => !k.decor && k.groups.includes(g.id)).forEach(k => applyBrushToKey(k.id));
+          boardKeys.filter(k => k.groups.includes(g.id)).forEach(k => applyBrushToKey(k.id));
           saveLocalOnly().catch(() => {});
         };
         quick.appendChild(b);
@@ -655,7 +695,7 @@
       $("#actSelectedExtra").hidden = true;
     } else {
       const singleLabel = count === 1
-        ? (LAYOUT.keys.find(k => k.id === [...state.selectedKeys][0])?.label || [...state.selectedKeys][0])
+        ? (curBoard().keys.find(k => k.id === [...state.selectedKeys][0])?.label || [...state.selectedKeys][0])
         : `${count} Keys`;
       $("#actEditorTitle").textContent = `Selected: ${singleLabel}`;
       $("#actEditorHint").hidden = true;
@@ -685,19 +725,20 @@
     const b = prof.baseLighting;
     const isOff = b.effect === "LEDOFF";
     const isStatic = b.effect === "NormallyOn";
+    const isFixedRainbow = MULTICOLOR_ONLY_EFFECTS.has(b.effect);
     const baseCol = safeHex(b.color, "#E6EDF7").toUpperCase();
 
     $("#baseEffect").value = b.effect;
     $("#baseColor").value = baseCol;
     $("#baseColorHex").value = baseCol;
-    $("#baseMulticolor").checked = b.multicolor;
+    $("#baseMulticolor").checked = isFixedRainbow || b.multicolor;
     $("#baseBrightness").value = b.brightness;
     $("#lblBaseBright").textContent = `${b.brightness}%`;
     $("#baseSpeed").value = b.speed;
     $("#lblBaseSpeed").textContent = `${b.speed}%`;
 
-    $("#rowBaseMulticolor").hidden = isOff || isStatic;
-    $("#rowBaseColor").hidden = isOff || (!isStatic && b.multicolor);
+    $("#rowBaseMulticolor").hidden = isOff || isStatic || isFixedRainbow;
+    $("#rowBaseColor").hidden = isOff || isFixedRainbow || (!isStatic && b.multicolor);
     $("#rowBaseBright").hidden = isOff;
     $("#rowBaseSpeed").hidden = isOff || isStatic;
 
@@ -711,10 +752,10 @@
       const hwCol = hwBase.color.toUpperCase();
       const colorMatches = hwCol === baseCol || (baseCol === "#FFFFFF" && hwCol === "#B4B4B4");
       const matches = hwBase.effect === b.effect
-        && (isOff || (!isStatic && b.multicolor) || colorMatches)
+        && (isOff || isFixedRainbow || (!isStatic && b.multicolor) || colorMatches)
         && hwBase.brightness === b.brightness
         && (isStatic || isOff || hwBase.speed === b.speed)
-        && (isStatic || isOff || hwBase.multicolor === b.multicolor);
+        && (isStatic || isOff || isFixedRainbow || hwBase.multicolor === b.multicolor);
       badge.textContent = matches ? "Synced" : "Unsaved";
       badge.className = `mono badge-pill ${matches ? "ok" : "warn"}`;
     } else {
@@ -735,9 +776,9 @@
   }
 
   function populateKeySelects() {
-    const keyHtml = LAYOUT.assignableKeys.map(k => `<option value="${k.id}">${k.label}</option>`).join("");
+    const keyHtml = LAYOUTS.assignableKeys.map(k => `<option value="${k.id}">${k.label}</option>`).join("");
     const optKeyHtml = `<option value="">-- None --</option>` + keyHtml;
-    const modHtml = LAYOUT.modifiers.map(m => `<option value="${m.id}">${m.label}</option>`).join("");
+    const modHtml = LAYOUTS.modifiers.map(m => `<option value="${m.id}">${m.label}</option>`).join("");
     $$(".key-select").forEach(s => s.innerHTML = keyHtml);
     $$(".key-select-opt").forEach(s => s.innerHTML = optKeyHtml);
     $$(".mod-select").forEach(s => s.innerHTML = modHtml);
@@ -861,6 +902,13 @@
       if (!e.target.closest(".menu-wrap")) closeMoreMenu();
     });
 
+    $$("[data-layout]").forEach(btn => {
+      btn.onclick = () => {
+        closeMoreMenu();
+        setActiveLayout(btn.dataset.layout);
+      };
+    });
+
     $$(".tab-btn").forEach(btn => {
       btn.onclick = () => {
         state.activeTab = btn.dataset.tab;
@@ -980,7 +1028,7 @@
       if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a" && state.activeTab === "actuation") {
         e.preventDefault();
-        LAYOUT.keys.filter(k => !k.decor).forEach(k => state.selectedKeys.add(k.id));
+        curBoard().keys.filter(k => !k.decor).forEach(k => state.selectedKeys.add(k.id));
         renderKeyboard();
         renderActuationPanel();
       }
@@ -1074,6 +1122,7 @@
       const b = curProfile().baseLighting;
       b.effect = e.target.value;
       if (b.effect === "NormallyOn") b.multicolor = false;
+      else if (MULTICOLOR_ONLY_EFFECTS.has(b.effect)) b.multicolor = true;
       markDirty("lighting", true);
       saveLocalOnly().catch(() => {});
       renderKeyboard();

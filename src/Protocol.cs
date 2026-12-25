@@ -1,6 +1,6 @@
 namespace Gmmk3HeStudio;
 
-public sealed record SupportedDeviceSpec(ushort Vid, ushort Pid, string Name)
+public sealed record SupportedDeviceSpec(ushort Vid, ushort Pid, string Name, string Layout)
 {
     public string Filter => $"VID_{Vid:X4}&PID_{Pid:X4}";
 }
@@ -9,16 +9,31 @@ public static class Protocol
 {
     public static readonly IReadOnlyList<SupportedDeviceSpec> SupportedDevices =
     [
-        new(0x342D, 0xE3DF, "GMMK 3 HE 100 Wired ANSI"),
-        new(0x3794, 0xB31B, "GMMK 3 HE 100 Wired ANSI (Rev 2)"),
-        new(0x3794, 0xB308, "GMMK 3 HE 100 Wired ANSI (Rev 3)"),
-        new(0x342D, 0xE3DC, "GMMK 3 PRO HE 100 Wired ANSI"),
-        new(0x3794, 0xB312, "GMMK 3 PRO HE 100 Wired ANSI (Rev 2)")
+        new(0x342D, 0xE3DF, "GMMK 3 HE 100 Wired ANSI", "100"),
+        new(0x3794, 0xB31B, "GMMK 3 HE 100 Wired ANSI (Rev 2)", "100"),
+        new(0x3794, 0xB308, "GMMK 3 HE 100 Wired ANSI (Rev 3)", "100"),
+        new(0x342D, 0xE3DC, "GMMK 3 PRO HE 100 Wired ANSI", "100"),
+        new(0x3794, 0xB312, "GMMK 3 PRO HE 100 Wired ANSI (Rev 2)", "100"),
+        new(0x3794, 0xB302, "GMMK 3 PRO HE 100 Wired ANSI (Rev 3)", "100"),
+        new(0x342D, 0xE3DE, "GMMK 3 HE 75 Wired ANSI", "75"),
+        new(0x3794, 0xB31A, "GMMK 3 HE 75 Wired ANSI (Rev 2)", "75"),
+        new(0x3794, 0xB307, "GMMK 3 HE 75 Wired ANSI (Rev 3)", "75"),
+        new(0x342D, 0xE3DB, "GMMK 3 PRO HE 75 Wired ANSI", "75"),
+        new(0x3794, 0xB311, "GMMK 3 PRO HE 75 Wired ANSI (Rev 2)", "75"),
+        new(0x3794, 0xB301, "GMMK 3 PRO HE 75 Wired ANSI (Rev 3)", "75"),
+        new(0x342D, 0xE3DD, "GMMK 3 HE 65 Wired ANSI", "65"),
+        new(0x3794, 0xB319, "GMMK 3 HE 65 Wired ANSI (Rev 2)", "65"),
+        new(0x3794, 0xB306, "GMMK 3 HE 65 Wired ANSI (Rev 3)", "65"),
+        new(0x342D, 0xE3DA, "GMMK 3 PRO HE 65 Wired ANSI", "65"),
+        new(0x3794, 0xB310, "GMMK 3 PRO HE 65 Wired ANSI (Rev 2)", "65"),
+        new(0x3794, 0xB300, "GMMK 3 PRO HE 65 Wired ANSI (Rev 3)", "65")
     ];
 
     public const int ReportLength = 65;
     public const int TotalLedSlots = 168;
     public const int BadgeLedIndex = 102;
+    public const int BadgeLedIndex75 = 84;
+    public const int BadgeLedIndex65 = 86;
     public const int SidelightStartIndex = 128;
     public const int SidelightLedCount = 30;
 
@@ -28,6 +43,58 @@ public static class Protocol
     public const int PerKeyModeDelayMs = 100;
     public const int ComplexKeystrokeDelayMs = 650;
     public const int DksKeystrokeDelayMs = 750;
+
+    public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap75 = new Dictionary<string, byte>(StringComparer.Ordinal)
+    {
+        ["Escape"] = 0, ["Backquote"] = 1, ["Tab"] = 2, ["CapsLock"] = 3, ["ShiftLeft"] = 4, ["ControlLeft"] = 5,
+        ["F1"] = 12, ["Digit1"] = 7, ["KeyQ"] = 8, ["KeyA"] = 9, ["KeyZ"] = 16, ["MetaLeft"] = 17,
+        ["F2"] = 18, ["Digit2"] = 13, ["KeyW"] = 14, ["KeyS"] = 15, ["KeyX"] = 22, ["AltLeft"] = 23,
+        ["Digit3"] = 19, ["KeyE"] = 20, ["KeyD"] = 21, ["KeyC"] = 28,
+        ["F3"] = 24, ["Digit4"] = 25, ["KeyR"] = 26, ["KeyF"] = 27, ["KeyV"] = 34, ["Space"] = 35,
+        ["F4"] = 30, ["F5"] = 36, ["Digit5"] = 31, ["KeyT"] = 32, ["KeyG"] = 33, ["KeyB"] = 40,
+        ["F6"] = 42, ["Digit6"] = 37, ["KeyY"] = 38, ["KeyH"] = 39, ["KeyN"] = 46,
+        ["F7"] = 48, ["Digit7"] = 43, ["KeyU"] = 44, ["KeyJ"] = 45, ["KeyM"] = 52,
+        ["F8"] = 54, ["Digit8"] = 49, ["KeyI"] = 50, ["KeyK"] = 51, ["Comma"] = 58, ["AltRight"] = 47,
+        ["F9"] = 60, ["Digit9"] = 55, ["KeyO"] = 56, ["KeyL"] = 57, ["Period"] = 64,
+        ["Digit0"] = 61, ["KeyP"] = 62, ["Semicolon"] = 63, ["Slash"] = 70, ["Fn"] = 53,
+        ["F10"] = 66, ["Minus"] = 67, ["BracketLeft"] = 68, ["Quote"] = 69, ["ShiftRight"] = 76, ["ArrowLeft"] = 77,
+        ["F11"] = 72, ["Equal"] = 73, ["BracketRight"] = 74,
+        ["F12"] = 78, ["Backspace"] = 79, ["Backslash"] = 80, ["Enter"] = 81, ["ArrowUp"] = 82, ["ArrowDown"] = 83,
+        ["Delete"] = 85, ["PageUp"] = 86, ["PageDown"] = 87, ["End"] = 88, ["ArrowRight"] = 89
+    };
+
+    public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap65 = new Dictionary<string, byte>(StringComparer.Ordinal)
+    {
+        ["Escape"] = 1, ["Tab"] = 2, ["CapsLock"] = 3, ["ShiftLeft"] = 4, ["ControlLeft"] = 5,
+        ["Digit1"] = 7, ["KeyQ"] = 8, ["KeyA"] = 9, ["KeyZ"] = 16, ["MetaLeft"] = 17,
+        ["Digit2"] = 13, ["KeyW"] = 14, ["KeyS"] = 15, ["KeyX"] = 22, ["AltLeft"] = 23,
+        ["Digit3"] = 19, ["KeyE"] = 20, ["KeyD"] = 21, ["KeyC"] = 28,
+        ["Digit4"] = 25, ["KeyR"] = 26, ["KeyF"] = 27, ["KeyV"] = 34, ["Space"] = 35,
+        ["Digit5"] = 31, ["KeyT"] = 32, ["KeyG"] = 33, ["KeyB"] = 40,
+        ["Digit6"] = 37, ["KeyY"] = 38, ["KeyH"] = 39, ["KeyN"] = 46,
+        ["Digit7"] = 43, ["KeyU"] = 44, ["KeyJ"] = 45, ["KeyM"] = 52,
+        ["Digit8"] = 49, ["KeyI"] = 50, ["KeyK"] = 51, ["Comma"] = 58, ["AltRight"] = 47,
+        ["Digit9"] = 55, ["KeyO"] = 56, ["KeyL"] = 57, ["Period"] = 64,
+        ["Digit0"] = 61, ["KeyP"] = 62, ["Semicolon"] = 63, ["Slash"] = 70, ["Fn"] = 53,
+        ["Minus"] = 67, ["BracketLeft"] = 68, ["Quote"] = 69, ["ShiftRight"] = 76, ["ArrowLeft"] = 77,
+        ["Equal"] = 73, ["BracketRight"] = 74,
+        ["Backspace"] = 79, ["Backslash"] = 80, ["Enter"] = 81, ["ArrowUp"] = 82, ["ArrowDown"] = 83,
+        ["PageUp"] = 87, ["PageDown"] = 88, ["ArrowRight"] = 89
+    };
+
+    public static IReadOnlyDictionary<string, byte> GetPhysicalKeyMap(string? layout) => layout switch
+    {
+        "75" => PhysicalKeyMap75,
+        "65" => PhysicalKeyMap65,
+        _ => PhysicalKeyMap
+    };
+
+    public static int GetBadgeLedIndex(string? layout) => layout switch
+    {
+        "75" => BadgeLedIndex75,
+        "65" => BadgeLedIndex65,
+        _ => BadgeLedIndex
+    };
 
     public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap = new Dictionary<string, byte>(StringComparer.Ordinal)
     {
@@ -93,7 +160,18 @@ public static class Protocol
         ["AcidMode"] = 5,
         ["Breathing"] = 6,
         ["NormallyOn"] = 7,
-        ["SingleColor"] = 7
+        ["SingleColor"] = 7,
+        ["RippleGraff"] = 8,
+        ["PassWithoutTrace"] = 9,
+        ["FastRunWithoutTrace"] = 10,
+        ["Matrix2"] = 11,
+        ["Matrix3"] = 12,
+        ["Rainbow"] = 13,
+        ["HeartbeatSensor"] = 14,
+        ["DigitalTimes"] = 15,
+        ["Kamehemeha"] = 16,
+        ["Pingpong"] = 17,
+        ["Surmount"] = 18
     };
 
     public static readonly IReadOnlyDictionary<byte, string> ReverseEffectMap = new Dictionary<byte, string>
@@ -105,7 +183,26 @@ public static class Protocol
         [4] = "SpiralingWave",
         [5] = "AcidMode",
         [6] = "Breathing",
-        [7] = "NormallyOn"
+        [7] = "NormallyOn",
+        [8] = "RippleGraff",
+        [9] = "PassWithoutTrace",
+        [10] = "FastRunWithoutTrace",
+        [11] = "Matrix2",
+        [12] = "Matrix3",
+        [13] = "Rainbow",
+        [14] = "HeartbeatSensor",
+        [15] = "DigitalTimes",
+        [16] = "Kamehemeha",
+        [17] = "Pingpong",
+        [18] = "Surmount"
+    };
+
+    public static readonly IReadOnlySet<string> MulticolorOnlyEffects = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        "GloriousMode",
+        "AcidMode",
+        "Rainbow",
+        "HeartbeatSensor"
     };
 
     public static readonly IReadOnlyDictionary<int, string> ActuationModeNames = new Dictionary<int, string>
@@ -432,8 +529,8 @@ public static class Protocol
 
         if (!ReverseEffectMap.TryGetValue(effectByte, out string? effectName)) return null;
         int speedPct = Math.Clamp((20 - Math.Clamp((int)speedRaw, 0, 20)) * 5, 0, 100);
-        int brightPct = Math.Clamp(Math.Clamp((int)brightRaw, 0, 20) * 5, 0, 100);
-        bool multicolor = (option & 0x0F) == 8;
+        int brightPct = brightRaw >= 19 ? 100 : Math.Clamp((int)brightRaw * 5, 0, 100);
+        bool multicolor = (option & 0x0F) == 8 || MulticolorOnlyEffects.Contains(effectName);
 
         return new BaseLightingConfig
         {
@@ -484,8 +581,9 @@ public static class Protocol
         int speedPct = Math.Clamp(cfg.Speed, 0, 100);
         int brightPct = Math.Clamp(cfg.Brightness, 0, 100);
         byte speed = (byte)(20 - (int)Math.Ceiling(speedPct / 100.0 * 20.0));
-        byte brightness = (byte)(int)Math.Ceiling(brightPct / 100.0 * 20.0);
-        byte option = (byte)(cfg.Multicolor ? 8 : 9);
+        byte brightness = brightPct == 0 ? (byte)0 : (byte)Math.Clamp((int)Math.Ceiling(brightPct / 100.0 * 20.0), 1, 19);
+        bool useRgbMode = cfg.Multicolor || MulticolorOnlyEffects.Contains(cfg.Effect);
+        byte option = (byte)(useRgbMode ? 8 : 9);
         var (r, g, b) = ParseHexColor(cfg.Color);
 
         byte[] BuildOp(byte op)
@@ -506,8 +604,10 @@ public static class Protocol
         return (BuildOp(7), BuildOp(8));
     }
 
-    public static (List<byte[]> ColorPages, List<byte[]> ModePages) BuildPerKeyLightingReports(PerKeyLightingConfig cfg)
+    public static (List<byte[]> ColorPages, List<byte[]> ModePages) BuildPerKeyLightingReports(PerKeyLightingConfig cfg, string? layout = "100")
     {
+        var keyMap = GetPhysicalKeyMap(layout);
+        int badgeIdx = GetBadgeLedIndex(layout);
         byte[] colorFlat = new byte[TotalLedSlots * 3];
         byte[] modes = new byte[TotalLedSlots];
         double scale = Math.Clamp(cfg.Brightness, 0, 100) / 100.0;
@@ -522,10 +622,10 @@ public static class Protocol
 
             if (entry.Key == "Badge")
             {
-                colorFlat[BadgeLedIndex * 3] = r;
-                colorFlat[BadgeLedIndex * 3 + 1] = g;
-                colorFlat[BadgeLedIndex * 3 + 2] = b;
-                modes[BadgeLedIndex] = mode;
+                colorFlat[badgeIdx * 3] = r;
+                colorFlat[badgeIdx * 3 + 1] = g;
+                colorFlat[badgeIdx * 3 + 2] = b;
+                modes[badgeIdx] = mode;
             }
             else if (entry.Key == "Sidelight")
             {
@@ -537,7 +637,7 @@ public static class Protocol
                     modes[i] = mode;
                 }
             }
-            else if (PhysicalKeyMap.TryGetValue(entry.Key, out byte idx))
+            else if (keyMap.TryGetValue(entry.Key, out byte idx))
             {
                 colorFlat[idx * 3] = r;
                 colorFlat[idx * 3 + 1] = g;

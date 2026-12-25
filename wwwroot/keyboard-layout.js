@@ -1,5 +1,5 @@
-window.GMMK3_LAYOUT = (() => {
-  const keys = [
+window.GMMK3_LAYOUTS = (() => {
+  const keys100 = [
     { id: "Escape", label: "Esc", x: 0, y: 0, w: 1, h: 1, groups: ["All"] },
     { id: "F1", label: "F1", x: 2, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
     { id: "F2", label: "F2", x: 3, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
@@ -113,13 +113,178 @@ window.GMMK3_LAYOUT = (() => {
     { id: "NumpadDecimal", label: ".", x: 21, y: 5.3, w: 1, h: 1, groups: ["All", "Numpad"] }
   ];
 
-  const assignableKeys = keys.filter(k => !k.decor && k.id !== "Fn").map(k => ({ id: k.id, label: `${k.label} (${k.id})` }));
+  const keys75 = [
+    { id: "Escape", label: "Esc", x: 0, y: 0, w: 1, h: 1, groups: ["All"] },
+    { id: "F1", label: "F1", x: 1.5, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F2", label: "F2", x: 2.5, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F3", label: "F3", x: 3.5, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F4", label: "F4", x: 4.5, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F5", label: "F5", x: 5.75, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F6", label: "F6", x: 6.75, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F7", label: "F7", x: 7.75, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F8", label: "F8", x: 8.75, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F9", label: "F9", x: 10, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F10", label: "F10", x: 11, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F11", label: "F11", x: 12, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "F12", label: "F12", x: 13, y: 0, w: 1, h: 1, groups: ["All", "FKeys"] },
+    { id: "Badge", label: "Badge", x: 14.15, y: -0.05, w: 0.9, h: 1.1, decor: "badge", groups: [] },
+    { id: "RotaryEncoder", label: "Knob", x: 15.45, y: -0.1, w: 1.05, h: 1.05, decor: "knob", groups: [] },
+
+    { id: "Backquote", label: "`", x: 0, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit1", label: "1", x: 1, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit2", label: "2", x: 2, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit3", label: "3", x: 3, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit4", label: "4", x: 4, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit5", label: "5", x: 5, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit6", label: "6", x: 6, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit7", label: "7", x: 7, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit8", label: "8", x: 8, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit9", label: "9", x: 9, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit0", label: "0", x: 10, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Minus", label: "-", x: 11, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Equal", label: "=", x: 12, y: 1.3, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Backspace", label: "Bksp", x: 13, y: 1.3, w: 2, h: 1, groups: ["All", "Modifiers"] },
+    { id: "Delete", label: "Del", x: 15.5, y: 1.3, w: 1, h: 1, groups: ["All", "Nav"] },
+
+    { id: "Tab", label: "Tab", x: 0, y: 2.3, w: 1.5, h: 1, groups: ["All", "Modifiers"] },
+    { id: "KeyQ", label: "Q", x: 1.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyW", label: "W", x: 2.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyE", label: "E", x: 3.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyR", label: "R", x: 4.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyT", label: "T", x: 5.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyY", label: "Y", x: 6.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyU", label: "U", x: 7.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyI", label: "I", x: 8.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyO", label: "O", x: 9.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyP", label: "P", x: 10.5, y: 2.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "BracketLeft", label: "[", x: 11.5, y: 2.3, w: 1, h: 1, groups: ["All"] },
+    { id: "BracketRight", label: "]", x: 12.5, y: 2.3, w: 1, h: 1, groups: ["All"] },
+    { id: "Backslash", label: "\\", x: 13.5, y: 2.3, w: 1.5, h: 1, groups: ["All"] },
+    { id: "PageUp", label: "PgUp", x: 15.5, y: 2.3, w: 1, h: 1, groups: ["All", "Nav"] },
+
+    { id: "CapsLock", label: "Caps", x: 0, y: 3.3, w: 1.75, h: 1, groups: ["All", "Modifiers"] },
+    { id: "KeyA", label: "A", x: 1.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyS", label: "S", x: 2.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyD", label: "D", x: 3.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyF", label: "F", x: 4.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyG", label: "G", x: 5.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyH", label: "H", x: 6.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyJ", label: "J", x: 7.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyK", label: "K", x: 8.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyL", label: "L", x: 9.75, y: 3.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "Semicolon", label: ";", x: 10.75, y: 3.3, w: 1, h: 1, groups: ["All"] },
+    { id: "Quote", label: "'", x: 11.75, y: 3.3, w: 1, h: 1, groups: ["All"] },
+    { id: "Enter", label: "Enter", x: 12.75, y: 3.3, w: 2.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "PageDown", label: "PgDn", x: 15.5, y: 3.3, w: 1, h: 1, groups: ["All", "Nav"] },
+
+    { id: "ShiftLeft", label: "Shift", x: 0, y: 4.3, w: 2.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "KeyZ", label: "Z", x: 2.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyX", label: "X", x: 3.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyC", label: "C", x: 4.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyV", label: "V", x: 5.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyB", label: "B", x: 6.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyN", label: "N", x: 7.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyM", label: "M", x: 8.25, y: 4.3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "Comma", label: ",", x: 9.25, y: 4.3, w: 1, h: 1, groups: ["All"] },
+    { id: "Period", label: ".", x: 10.25, y: 4.3, w: 1, h: 1, groups: ["All"] },
+    { id: "Slash", label: "/", x: 11.25, y: 4.3, w: 1, h: 1, groups: ["All"] },
+    { id: "ShiftRight", label: "Shift", x: 12.25, y: 4.3, w: 1.75, h: 1, groups: ["All", "Modifiers"] },
+    { id: "ArrowUp", label: "Up", x: 14.25, y: 4.3, w: 1, h: 1, groups: ["All", "Arrows"] },
+    { id: "End", label: "End", x: 15.5, y: 4.3, w: 1, h: 1, groups: ["All", "Nav"] },
+
+    { id: "ControlLeft", label: "Ctrl", x: 0, y: 5.3, w: 1.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "MetaLeft", label: "Win", x: 1.25, y: 5.3, w: 1.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "AltLeft", label: "Alt", x: 2.5, y: 5.3, w: 1.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "Space", label: "Space", x: 3.75, y: 5.3, w: 6.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "AltRight", label: "Alt", x: 10, y: 5.3, w: 1, h: 1, groups: ["All", "Modifiers"] },
+    { id: "Fn", label: "Fn", x: 11, y: 5.3, w: 1, h: 1, groups: ["All", "Modifiers"] },
+    { id: "ArrowLeft", label: "Left", x: 13.25, y: 5.3, w: 1, h: 1, groups: ["All", "Arrows"] },
+    { id: "ArrowDown", label: "Down", x: 14.25, y: 5.3, w: 1, h: 1, groups: ["All", "Arrows"] },
+    { id: "ArrowRight", label: "Right", x: 15.25, y: 5.3, w: 1, h: 1, groups: ["All", "Arrows"] }
+  ];
+
+  const keys65 = [
+    { id: "Escape", label: "Esc", x: 0, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit1", label: "1", x: 1, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit2", label: "2", x: 2, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit3", label: "3", x: 3, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit4", label: "4", x: 4, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit5", label: "5", x: 5, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit6", label: "6", x: 6, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit7", label: "7", x: 7, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit8", label: "8", x: 8, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit9", label: "9", x: 9, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Digit0", label: "0", x: 10, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Minus", label: "-", x: 11, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Equal", label: "=", x: 12, y: 0, w: 1, h: 1, groups: ["All", "Numbers"] },
+    { id: "Backspace", label: "Bksp", x: 13, y: 0, w: 2, h: 1, groups: ["All", "Modifiers"] },
+    { id: "RotaryEncoder", label: "Knob", x: 15.45, y: -0.1, w: 1.05, h: 1.05, decor: "knob", groups: [] },
+
+    { id: "Tab", label: "Tab", x: 0, y: 1, w: 1.5, h: 1, groups: ["All", "Modifiers"] },
+    { id: "KeyQ", label: "Q", x: 1.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyW", label: "W", x: 2.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyE", label: "E", x: 3.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyR", label: "R", x: 4.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyT", label: "T", x: 5.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyY", label: "Y", x: 6.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyU", label: "U", x: 7.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyI", label: "I", x: 8.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyO", label: "O", x: 9.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyP", label: "P", x: 10.5, y: 1, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "BracketLeft", label: "[", x: 11.5, y: 1, w: 1, h: 1, groups: ["All"] },
+    { id: "BracketRight", label: "]", x: 12.5, y: 1, w: 1, h: 1, groups: ["All"] },
+    { id: "Backslash", label: "\\", x: 13.5, y: 1, w: 1.5, h: 1, groups: ["All"] },
+    { id: "Badge", label: "Badge", x: 15.5, y: 1.0, w: 1, h: 1, decor: "badge", groups: [] },
+
+    { id: "CapsLock", label: "Caps", x: 0, y: 2, w: 1.75, h: 1, groups: ["All", "Modifiers"] },
+    { id: "KeyA", label: "A", x: 1.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyS", label: "S", x: 2.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyD", label: "D", x: 3.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas", "WASD"] },
+    { id: "KeyF", label: "F", x: 4.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyG", label: "G", x: 5.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas", "QERFG"] },
+    { id: "KeyH", label: "H", x: 6.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyJ", label: "J", x: 7.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyK", label: "K", x: 8.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyL", label: "L", x: 9.75, y: 2, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "Semicolon", label: ";", x: 10.75, y: 2, w: 1, h: 1, groups: ["All"] },
+    { id: "Quote", label: "'", x: 11.75, y: 2, w: 1, h: 1, groups: ["All"] },
+    { id: "Enter", label: "Enter", x: 12.75, y: 2, w: 2.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "PageUp", label: "PgUp", x: 15.5, y: 2, w: 1, h: 1, groups: ["All", "Nav"] },
+
+    { id: "ShiftLeft", label: "Shift", x: 0, y: 3, w: 2.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "KeyZ", label: "Z", x: 2.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyX", label: "X", x: 3.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyC", label: "C", x: 4.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyV", label: "V", x: 5.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyB", label: "B", x: 6.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyN", label: "N", x: 7.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "KeyM", label: "M", x: 8.25, y: 3, w: 1, h: 1, groups: ["All", "Alphas"] },
+    { id: "Comma", label: ",", x: 9.25, y: 3, w: 1, h: 1, groups: ["All"] },
+    { id: "Period", label: ".", x: 10.25, y: 3, w: 1, h: 1, groups: ["All"] },
+    { id: "Slash", label: "/", x: 11.25, y: 3, w: 1, h: 1, groups: ["All"] },
+    { id: "ShiftRight", label: "Shift", x: 12.25, y: 3, w: 1.75, h: 1, groups: ["All", "Modifiers"] },
+    { id: "ArrowUp", label: "Up", x: 14.25, y: 3, w: 1, h: 1, groups: ["All", "Arrows"] },
+    { id: "PageDown", label: "PgDn", x: 15.5, y: 3, w: 1, h: 1, groups: ["All", "Nav"] },
+
+    { id: "ControlLeft", label: "Ctrl", x: 0, y: 4, w: 1.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "MetaLeft", label: "Win", x: 1.25, y: 4, w: 1.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "AltLeft", label: "Alt", x: 2.5, y: 4, w: 1.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "Space", label: "Space", x: 3.75, y: 4, w: 6.25, h: 1, groups: ["All", "Modifiers"] },
+    { id: "AltRight", label: "Alt", x: 10, y: 4, w: 1, h: 1, groups: ["All", "Modifiers"] },
+    { id: "Fn", label: "Fn", x: 11, y: 4, w: 1, h: 1, groups: ["All", "Modifiers"] },
+    { id: "ArrowLeft", label: "Left", x: 13.25, y: 4, w: 1, h: 1, groups: ["All", "Arrows"] },
+    { id: "ArrowDown", label: "Down", x: 14.25, y: 4, w: 1, h: 1, groups: ["All", "Arrows"] },
+    { id: "ArrowRight", label: "Right", x: 15.25, y: 4, w: 1, h: 1, groups: ["All", "Arrows"] }
+  ];
+
+  const assignableKeys = keys100.filter(k => !k.decor && k.id !== "Fn").map(k => ({ id: k.id, label: `${k.label} (${k.id})` }));
   assignableKeys.push(
     { id: "MouseLeft", label: "Mouse Left" },
     { id: "MouseRight", label: "Mouse Right" },
     { id: "MouseMiddle", label: "Mouse Middle" },
     { id: "MouseForward", label: "Mouse Forward" },
-    { id: "MouseBack", label: "Mouse Back" }
+    { id: "MouseBack", label: "Mouse Back" },
+    { id: "None", label: "Disabled (None)" }
   );
 
   const modifiers = [
@@ -133,5 +298,13 @@ window.GMMK3_LAYOUT = (() => {
     { id: "AltRight", label: "Right Alt" }
   ];
 
-  return { keys, assignableKeys, modifiers, widthU: 23, heightU: 6.3 };
+  return {
+    boards: {
+      "100": { id: "100", label: "100% ANSI", widthU: 23.0, heightU: 6.45, keys: keys100 },
+      "75": { id: "75", label: "75% ANSI", widthU: 16.5, heightU: 6.45, keys: keys75 },
+      "65": { id: "65", label: "65% ANSI", widthU: 16.5, heightU: 5.15, keys: keys65 }
+    },
+    assignableKeys,
+    modifiers
+  };
 })();

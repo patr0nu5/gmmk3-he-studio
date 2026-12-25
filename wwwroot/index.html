@@ -44,6 +44,15 @@
             <input type="file" id="inputImport" accept=".json,application/json" hidden />
           </label>
           <div class="menu-sep"></div>
+          <div class="menu-layout-row">
+            <span class="menu-sublabel">Layout</span>
+            <div class="seg-group">
+              <button class="seg-btn active" data-layout="100">100%</button>
+              <button class="seg-btn" data-layout="75">75%</button>
+              <button class="seg-btn" data-layout="65">65%</button>
+            </div>
+          </div>
+          <div class="menu-sep"></div>
           <button class="menu-item" id="btnToggleLog">Toggle HID Log</button>
         </div>
       </div>
@@ -183,14 +192,31 @@
           <div class="field">
             <label>Effect</label>
             <select id="baseEffect">
-              <option value="NormallyOn">Single Color</option>
-              <option value="LEDOFF">Off</option>
-              <option value="GloriousMode">Glorious Mode (Rainbow)</option>
-              <option value="Wave1">Wave #1</option>
-              <option value="Wave2">Wave #2</option>
-              <option value="SpiralingWave">Spiraling Wave</option>
-              <option value="AcidMode">Acid Mode</option>
-              <option value="Breathing">Breathing</option>
+              <optgroup label="Static">
+                <option value="NormallyOn">Single Color</option>
+                <option value="LEDOFF">Off</option>
+              </optgroup>
+              <optgroup label="Ambient">
+                <option value="GloriousMode">Glorious Mode</option>
+                <option value="Rainbow">Rainbow</option>
+                <option value="AcidMode">Acid Mode</option>
+                <option value="Wave1">Wave #1</option>
+                <option value="Wave2">Wave #2</option>
+                <option value="SpiralingWave">Spiraling Wave</option>
+                <option value="Breathing">Breathing</option>
+                <option value="HeartbeatSensor">Heartbeat Sensor</option>
+                <option value="DigitalTimes">Digital Times</option>
+                <option value="Matrix2">Matrix 2</option>
+                <option value="Matrix3">Matrix 3</option>
+                <option value="Pingpong">Pingpong</option>
+                <option value="Surmount">Surmount</option>
+              </optgroup>
+              <optgroup label="Reactive">
+                <option value="RippleGraff">Ripple Graff</option>
+                <option value="PassWithoutTrace">Pass Without Trace</option>
+                <option value="FastRunWithoutTrace">Fast Run Without Trace</option>
+                <option value="Kamehemeha">Kamehemeha</option>
+              </optgroup>
             </select>
           </div>
           <div class="field row-between" id="rowBaseMulticolor">
