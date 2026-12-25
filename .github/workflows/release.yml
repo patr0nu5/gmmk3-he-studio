@@ -48,4 +48,5 @@ jobs:
           $zipName = "gmmk3-he-studio-win-x64-$tag.zip"
           gh release create $tag $zipName SHA256SUMS.txt `
             --title "GMMK 3 HE Studio $tag" `
-            --notes "Standalone Windows x64 build for Glorious GMMK 3 HE / PRO HE Wired ANSI (100%, 75%, and 65%; no .NET install required). Unzip and run Gmmk3HeStudio.exe."
+            --notes "Standalone Windows x64 build for Glorious GMMK 3 HE / PRO HE Wired ANSI (100%, 75%, and 65%; no .NET install required). Unzip and run Gmmk3HeStudio.exe." `
+            --generate-notes
