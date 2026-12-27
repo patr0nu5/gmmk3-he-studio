@@ -469,27 +469,47 @@ public sealed class HidTransport : IDisposable
         {
             using var handle = OpenFeatureHandle(featPath);
 
-            SendFeatureNoLock(handle, Protocol.BuildGetProfileIndex());
-            await Task.Delay(150, ct);
-            byte[] profResp = GetFeatureNoLock(handle);
-            var (prof, layer) = Protocol.ParseProfileIndexResponse(profResp);
+            int prof = 0;
+            int layer = 0;
+            for (int attempt = 0; attempt < 2; attempt++)
+            {
+                SendFeatureNoLock(handle, Protocol.BuildGetProfileIndex());
+                await Task.Delay(150, ct);
+                try
+                {
+                    byte[] profResp = GetFeatureNoLock(handle);
+                    (prof, layer) = Protocol.ParseProfileIndexResponse(profResp);
+                    break;
+                }
+                catch (InvalidDataException) when (attempt == 0)
+                {
+                    await Task.Delay(150, ct);
+                }
+            }
             _lastHwProfile = prof;
             status.HardwareProfileIndex = prof;
             status.HardwareLayerIndex = layer;
 
             if (queryFirmware)
             {
-                SendFeatureNoLock(handle, Protocol.BuildGetFwVersion(240));
-                await Task.Delay(150, ct);
-                status.FirmwareWired = Protocol.ParseFwVersionResponse(GetFeatureNoLock(handle));
+                async Task<string?> ReadFwAsync(byte op, string label)
+                {
+                    try
+                    {
+                        SendFeatureNoLock(handle, Protocol.BuildGetFwVersion(op));
+                        await Task.Delay(150, ct);
+                        return Protocol.ParseFwVersionResponse(GetFeatureNoLock(handle));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        _bus.Log($"Firmware read 0x{op:X2} ({label}) skipped: {ex.Message}");
+                        return null;
+                    }
+                }
 
-                SendFeatureNoLock(handle, Protocol.BuildGetFwVersion(128));
-                await Task.Delay(150, ct);
-                status.FirmwareRf = Protocol.ParseFwVersionResponse(GetFeatureNoLock(handle));
-
-                SendFeatureNoLock(handle, Protocol.BuildGetFwVersion(174));
-                await Task.Delay(150, ct);
-                status.FirmwareLed = Protocol.ParseFwVersionResponse(GetFeatureNoLock(handle));
+                status.FirmwareWired = await ReadFwAsync(240, "KB");
+                status.FirmwareRf = await ReadFwAsync(128, "RF");
+                status.FirmwareLed = await ReadFwAsync(174, "LED");
             }
 
             if (queryFlash)

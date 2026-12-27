@@ -234,7 +234,11 @@ for (let id = 0; id <= 18; id++) {
   const vm = require("vm");
   const store = new Map();
   const mockListeners = new Set();
+  const hidEvents = { connect: new Set(), disconnect: new Set() };
   const sentReports = [];
+  let lastFeatureCmd = 0;
+  let staleProfileOnce = false;
+  let failRfFw = false;
   const mockFeatDev = {
     vendorId: 0x342D,
     productId: 0xE3DF,
@@ -242,8 +246,35 @@ for (let id = 0; id <= 18; id++) {
     collections: [{ usagePage: 0xFFFF, usage: 0x0002 }],
     open: async function () { this.opened = true; },
     close: async function () { this.opened = false; },
-    sendFeatureReport: async (_id, data) => { sentReports.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)); },
-    receiveFeatureReport: async () => new DataView(new Uint8Array(64).buffer)
+    sendFeatureReport: async (_id, data) => {
+      const copy = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      sentReports.push(copy);
+      lastFeatureCmd = copy[0];
+    },
+    receiveFeatureReport: async () => {
+      const buf = new Uint8Array(64);
+      if (lastFeatureCmd === 0x85) {
+        if (staleProfileOnce) {
+          staleProfileOnce = false;
+          return new DataView(buf.buffer);
+        }
+        buf[0] = 0x85; buf[1] = 1; buf[2] = 2;
+      } else if (lastFeatureCmd === 0xF0) {
+        buf[0] = 0xF0; buf[1] = 0x03; buf[2] = 0x01;
+      } else if (lastFeatureCmd === 0x80) {
+        if (failRfFw) throw new Error("RF MCU not present");
+        buf[0] = 0x80; buf[1] = 0x03; buf[2] = 0x01;
+      } else if (lastFeatureCmd === 0xAE) {
+        buf[0] = 0xAE; buf[1] = 0x02; buf[2] = 0x01;
+      } else if (lastFeatureCmd === 0x87) {
+        buf[0] = 0x87; buf[1] = 7; buf[2] = 10; buf[3] = 19; buf[4] = 9; buf[5] = 0x22; buf[6] = 0xAA; buf[7] = 0xFF;
+      } else if (lastFeatureCmd === 0x88) {
+        buf[0] = 0x88; buf[1] = 7; buf[2] = 10; buf[3] = 19; buf[4] = 9; buf[5] = 0xFF; buf[6] = 0xFF; buf[7] = 0xFF;
+      } else if (lastFeatureCmd === 0x9D) {
+        buf[0] = 0x9D; buf[1] = 3;
+      }
+      return new DataView(buf.buffer);
+    }
   };
   const mockInDev = {
     vendorId: 0x342D,
@@ -279,7 +310,7 @@ for (let id = 0; id <= 18; id++) {
           }
           return [mockFeatDev];
         },
-        addEventListener: () => {}
+        addEventListener: (ev, fn) => { if (hidEvents[ev]) hidEvents[ev].add(fn); }
       }
     },
     localStorage: {
@@ -420,6 +451,32 @@ for (let id = 0; id <= 18; id++) {
     assertEq(234, sentReports[1][10], "WebHID reset EncoderDown restores Vol- 234");
     assertEq(102, sentReports[2][2], "WebHID reset EncoderClick phys=102");
     assertEq(226, sentReports[2][10], "WebHID reset EncoderClick restores Mute 226");
+
+    staleProfileOnce = true;
+    failRfFw = true;
+    const syncRes = await backend.send("POST", "/api/hardware/sync");
+    assertEq(true, syncRes.success, "WebHID hardware sync succeeds after stale 0x85 retry and RF error");
+    assertEq(1, syncRes.status.hardwareProfileIndex, "WebHID sync reads profileIndex=1 after retry");
+    assertEq(2, syncRes.status.hardwareLayerIndex, "WebHID sync reads layerIndex=2 after retry");
+    assertEq("KBv103", syncRes.status.firmwareWired, "WebHID sync reads KBv103");
+    assertEq(null, syncRes.status.firmwareRf, "WebHID sync tolerates missing RF firmware");
+    assertEq("LEDv102", syncRes.status.firmwareLed, "WebHID sync still reads LEDv102 after RF skip");
+    assertEq("Custom", syncRes.status.flashState.actuationModeName, "WebHID sync reads Custom actuation mode");
+    assertEq("#22AAFF", syncRes.status.flashState.baseLighting.color, "WebHID sync reads base lighting color");
+    assertEq(1, syncRes.data.activeProfileIndex, "WebHID sync updates activeProfileIndex in data");
+    assertEq(2, syncRes.data.profiles[1].activeLayerIndex, "WebHID sync updates activeLayerIndex in data");
+    assertEq("#22AAFF", syncRes.data.profiles[1].baseLighting.color, "WebHID sync updates profile baseLighting color");
+
+    receivedEvents.length = 0;
+    for (const fn of hidEvents.disconnect) fn({ device: mockFeatDev });
+    const discEvt = receivedEvents.find(e => e.type === "device_changed");
+    assertEq(false, discEvt && discEvt.connected, "WebHID USB disconnect emits device_changed connected=false");
+
+    receivedEvents.length = 0;
+    for (const fn of hidEvents.connect) await fn({ device: mockFeatDev });
+    const reconnEvt = receivedEvents.find(e => e.type === "device_changed");
+    assertEq(true, reconnEvt && reconnEvt.connected, "WebHID USB reconnect emits device_changed connected=true");
+
     await backend.disconnect();
 
     const probe = await backend.probeUnsupportedBoard();

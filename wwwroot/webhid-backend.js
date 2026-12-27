@@ -401,25 +401,36 @@
 
       return enqueueIo(async () => {
         try {
-          await sendFeatureNoLock(P.buildGetProfileIndex());
-          await sleep(150);
-          const profRes = P.parseProfileIndexResponse(await getFeatureNoLock());
+          let profRes = null;
+          for (let attempt = 0; attempt < 2; attempt++) {
+            await sendFeatureNoLock(P.buildGetProfileIndex());
+            await sleep(150);
+            try {
+              profRes = P.parseProfileIndexResponse(await getFeatureNoLock());
+              break;
+            } catch (parseErr) {
+              if (attempt === 1) throw parseErr;
+              await sleep(150);
+            }
+          }
           lastHwProfile = profRes.profileIndex;
           status.hardwareProfileIndex = profRes.profileIndex;
           status.hardwareLayerIndex = profRes.layerIndex;
 
           if (queryFirmware) {
-            await sendFeatureNoLock(P.buildGetFwVersion(240));
-            await sleep(150);
-            status.firmwareWired = P.parseFwVersionResponse(await getFeatureNoLock());
-
-            await sendFeatureNoLock(P.buildGetFwVersion(128));
-            await sleep(150);
-            status.firmwareRf = P.parseFwVersionResponse(await getFeatureNoLock());
-
-            await sendFeatureNoLock(P.buildGetFwVersion(174));
-            await sleep(150);
-            status.firmwareLed = P.parseFwVersionResponse(await getFeatureNoLock());
+            const readFw = async (op, label) => {
+              try {
+                await sendFeatureNoLock(P.buildGetFwVersion(op));
+                await sleep(150);
+                return P.parseFwVersionResponse(await getFeatureNoLock());
+              } catch (ex) {
+                log(`Firmware read 0x${op.toString(16).toUpperCase()} (${label}) skipped: ${ex.message}`);
+                return null;
+              }
+            };
+            status.firmwareWired = await readFw(240, "KB");
+            status.firmwareRf = await readFw(128, "RF");
+            status.firmwareLed = await readFw(174, "LED");
           }
 
           if (queryFlash) {
@@ -1141,7 +1152,7 @@
           }
           if (e.device === inputDev) inputDev = null;
           log("USB keyboard disconnected.");
-          emit({ type: "device_changed" });
+          emit({ type: "device_changed", connected: Boolean(featureDev && connectedSpec) });
         }
       });
       navigator.hid.addEventListener("connect", async () => {
@@ -1150,7 +1161,7 @@
           if (await bindPairedDevices(featureDev)) {
             if (!hadFeat && connectedSpec) {
               log(`WebHID reconnected: ${connectedSpec.name}`);
-              emit({ type: "device_changed" });
+              emit({ type: "device_changed", connected: true });
             }
           }
         }

@@ -1213,10 +1213,14 @@
 
     const pill = $("#flashStatusPill");
     const fl = s.flashState;
-    if (!s.connected || !fl) {
+    if (!s.connected) {
       pill.textContent = isWebHid ? "WebHID · Not connected" : "Offline · Local profile";
       pill.className = "flash-pill mono warn";
       pill.title = s.error || "Keyboard disconnected";
+    } else if (!fl) {
+      pill.textContent = s.error ? "Flash read error" : "Connected · Click Read Flash";
+      pill.className = "flash-pill mono warn";
+      pill.title = s.error || "Keyboard connected, onboard flash not yet synced.";
     } else {
       const isCustom = fl.actuationModeCode === 3;
       const modeTxt = fl.actuationModeName || "Unknown";
@@ -3025,11 +3029,21 @@
       appendLog(evt.message);
     } else if (evt.type === "profile_changed") {
       appendLog(`Hardware switched to Profile ${evt.profileIndex + 1} / Layer ${evt.layerIndex + 1}`);
-      refreshStatus(false, true);
+      if (!state.busy && !state.dirty.lighting.has(String(evt.profileIndex))) {
+        syncFromHardware(false);
+      } else {
+        refreshStatus(false, true);
+      }
     } else if (evt.type === "raw_polling") {
       renderPollingStats(evt.pollingStats);
     } else if (evt.type === "device_changed") {
-      refreshStatus(true, true);
+      if (evt.connected === false) {
+        refreshStatus(false, false);
+      } else if (!state.busy) {
+        syncFromHardware(true);
+      } else {
+        refreshStatus(true, true);
+      }
     } else if (evt.type === "visualization_changed") {
       const on = Boolean(evt.rawValue);
       $("#toggleViz").checked = on;
@@ -3072,7 +3086,20 @@
 
   async function refreshStatus(queryFw, queryFlash = true) {
     try {
-      state.status = await api.get(`/api/status?fw=${queryFw ? "true" : "false"}&flash=${queryFlash ? "true" : "false"}`);
+      const prev = state.status;
+      const next = await api.get(`/api/status?fw=${queryFw ? "true" : "false"}&flash=${queryFlash ? "true" : "false"}`);
+      const sameBoard = Boolean(prev && prev.connected && next && next.connected && prev.vidPid && prev.vidPid === next.vidPid);
+      if (sameBoard) {
+        if (!queryFw) {
+          if (!next.firmwareWired && prev.firmwareWired) next.firmwareWired = prev.firmwareWired;
+          if (!next.firmwareRf && prev.firmwareRf) next.firmwareRf = prev.firmwareRf;
+          if (!next.firmwareLed && prev.firmwareLed) next.firmwareLed = prev.firmwareLed;
+        }
+        if (!queryFlash && !next.flashState && prev.flashState) {
+          next.flashState = prev.flashState;
+        }
+      }
+      state.status = next;
       renderStatus();
     } catch (e) {
       toast(`Status check failed: ${e.message}`, "err");
@@ -3080,6 +3107,7 @@
   }
 
   async function syncFromHardware(showToast = true) {
+    if (state.busy) return;
     setBusy(true, "Reading onboard flash...");
     try {
       const res = await api.send("POST", "/api/hardware/sync");
