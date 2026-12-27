@@ -152,6 +152,16 @@
     lastChatterMsg: ""
   };
 
+  const cal = {
+    stage: "idle",
+    counts: new Map(),
+    down: new Set(),
+    totalPresses: 0,
+    restTimerId: 0,
+    noInputTimerId: 0,
+    receivedKeyEvent: false
+  };
+
   const SHORT_KEY_TAGS = {
     None: "OFF",
     MediaPlayPause: "PLAY",
@@ -825,6 +835,206 @@
     el.classList.toggle("kt-chatter", keyTest.chatter.has(code));
   }
 
+  function clearCalTimers() {
+    if (cal.restTimerId) {
+      clearInterval(cal.restTimerId);
+      cal.restTimerId = 0;
+    }
+    if (cal.noInputTimerId) {
+      clearTimeout(cal.noInputTimerId);
+      cal.noInputTimerId = 0;
+    }
+  }
+
+  function resetCalHeatmap() {
+    cal.counts.clear();
+    cal.down.clear();
+    cal.totalPresses = 0;
+    renderCalibrationStats();
+    if (state.activeTab === "performance") renderKeyboard();
+  }
+
+  function updateCalVisual(code) {
+    const el = $(`.keycap[data-key="${code}"]`);
+    if (!el) return;
+    const cnt = cal.counts.get(code) || 0;
+    const isDown = cal.down.has(code);
+    el.classList.toggle("cal-down", isDown);
+    el.classList.toggle("cal-pending", cnt === 0 && !isDown);
+    el.classList.toggle("cal-hit-1", cnt === 1);
+    el.classList.toggle("cal-hit-2", cnt === 2);
+    el.classList.toggle("cal-hit-3", cnt >= 3);
+    const valEl = el.querySelector(".key-val");
+    if (valEl) {
+      valEl.innerHTML = cnt > 0 ? `<span class="mono" style="font-size:8.5px">${cnt}x</span>` : "";
+    }
+    const keyMeta = curBoard().keys.find(k => k.id === code);
+    const lbl = keyMeta ? keyMeta.label : code;
+    el.title = cnt > 0 ? `${lbl}: pressed ${cnt}x (Ctrl+click to clear)` : `${lbl}: unpressed (press key or click to mark)`;
+  }
+
+  function renderCalibrationStats() {
+    const cntEl = $("#calScanCount");
+    if (!cntEl) return;
+    const boardKeys = curBoard().keys.filter(k => !k.decor);
+    const total = boardKeys.length;
+    let pressed = 0;
+    const missing = [];
+    for (const k of boardKeys) {
+      if ((cal.counts.get(k.id) || 0) > 0) pressed++;
+      else missing.push(k.label);
+    }
+    const pct = total > 0 ? Math.round((pressed / total) * 100) : 0;
+    $("#calScanFill").style.width = `${pct}%`;
+    cntEl.textContent = `${pressed} / ${total} keys`;
+    $("#calScanPresses").textContent = `${cal.totalPresses} presses`;
+
+    const remEl = $("#calRemaining");
+    if (pressed > 0 && missing.length > 0 && missing.length <= 14) {
+      remEl.hidden = false;
+      remEl.textContent = `Missing (${missing.length}): ${missing.join(", ")}`;
+    } else if (total > 0 && missing.length === 0) {
+      remEl.hidden = false;
+      remEl.textContent = `All ${total} keys recorded! Click Finish & Save to Flash.`;
+    } else {
+      remEl.hidden = true;
+    }
+  }
+
+  function renderCalibrationPanel() {
+    const badge = $("#calStepBadge");
+    if (!badge) return;
+    const connected = Boolean(state.status?.connected);
+    const st = cal.stage;
+
+    const labels = { idle: "Ready", rest: "Step 1/2", scan: "Step 2/2", done: "Saved" };
+    badge.textContent = labels[st] || "Ready";
+    badge.className = `mono badge-pill ${st === "done" ? "ok" : (st === "rest" || st === "scan" ? "warn" : "")}`;
+
+    $$("[data-cal-step]").forEach(el => {
+      const s = el.dataset.calStep;
+      const isActive = (st === "rest" && s === "rest") || (st === "scan" && s === "scan");
+      const isDone = (st === "scan" && s === "rest") || (st === "done");
+      el.classList.toggle("active", isActive);
+      el.classList.toggle("done", isDone);
+    });
+
+    $("#calViewIdle").hidden = st !== "idle";
+    $("#calViewRest").hidden = st !== "rest";
+    $("#calViewScan").hidden = st !== "scan";
+    $("#calViewDone").hidden = st !== "done";
+
+    const btnStart = $("#btnCalStart");
+    if (btnStart) btnStart.disabled = state.busy || !connected;
+    const tglKt = $("#toggleKeyTest");
+    if (tglKt) tglKt.disabled = state.busy || st === "rest" || st === "scan";
+
+    renderCalibrationStats();
+  }
+
+  function enterCalScanMode() {
+    clearCalTimers();
+    if (document.activeElement && document.activeElement.tagName === "BUTTON") {
+      document.activeElement.blur();
+    }
+    if (keyTest.active) {
+      keyTest.active = false;
+      keyTest.down.clear();
+      const tgl = $("#toggleKeyTest");
+      if (tgl) tgl.checked = false;
+    }
+    cal.stage = "scan";
+    cal.counts.clear();
+    cal.down.clear();
+    cal.totalPresses = 0;
+    cal.receivedKeyEvent = false;
+    $("#calNoInputHint").hidden = true;
+    cal.noInputTimerId = setTimeout(() => {
+      if (cal.stage === "scan" && !cal.receivedKeyEvent) {
+        $("#calNoInputHint").hidden = false;
+      }
+    }, 6000);
+    renderCalibrationPanel();
+    renderToolbarAndQuickBar();
+    renderKeyboard();
+  }
+
+  async function startGuidedCalibration() {
+    if (!state.status?.connected) {
+      toast("Connect keyboard first.", "err");
+      return;
+    }
+    clearCalTimers();
+    if (keyTest.active) {
+      keyTest.active = false;
+      keyTest.down.clear();
+      $("#toggleKeyTest").checked = false;
+    }
+    cal.stage = "rest";
+    cal.counts.clear();
+    cal.down.clear();
+    cal.totalPresses = 0;
+    renderCalibrationPanel();
+    renderToolbarAndQuickBar();
+    renderKeyboard();
+
+    const startTs = performance.now();
+    const estMs = 3100;
+    $("#calRestFill").style.width = "4%";
+    $("#calRestStatus").textContent = "3.0s";
+    cal.restTimerId = setInterval(() => {
+      const elapsed = performance.now() - startTs;
+      const pct = Math.min(96, Math.round((elapsed / estMs) * 100));
+      const rem = Math.max(0.1, (estMs - elapsed) / 1000);
+      $("#calRestFill").style.width = `${pct}%`;
+      $("#calRestStatus").textContent = `${rem.toFixed(1)}s`;
+    }, 80);
+
+    setBusy(true, "Step 1/2: Measuring rest baseline (hands off)...");
+    try {
+      const res1 = await api.send("POST", "/api/calibration/1");
+      if (!res1.success) throw new Error(res1.message || "Resting baseline failed.");
+      clearCalTimers();
+      $("#calRestFill").style.width = "100%";
+      $("#calRestStatus").textContent = "Starting scan...";
+      setBusy(true, "Step 2/2: Entering full-press scan...");
+      const res3 = await api.send("POST", "/api/calibration/3");
+      if (!res3.success) throw new Error(res3.message || "Failed to enter full-press scan.");
+      enterCalScanMode();
+      toast("Scan active! Press every key all the way down.", "ok");
+    } catch (err) {
+      clearCalTimers();
+      cal.stage = "idle";
+      toast(err.message || "Calibration failed.", "err");
+    } finally {
+      setBusy(false);
+      renderCalibrationPanel();
+      renderToolbarAndQuickBar();
+      renderKeyboard();
+    }
+  }
+
+  async function finishGuidedCalibration(isAbort = false) {
+    clearCalTimers();
+    cal.down.clear();
+    setBusy(true, isAbort ? "Exiting calibration scan..." : "Saving calibration to flash...");
+    try {
+      const res = await api.send("POST", "/api/calibration/4");
+      if (!res.success) throw new Error(res.message || "Failed to save calibration.");
+      cal.stage = isAbort ? "idle" : "done";
+      toast(isAbort ? "Exited calibration scan." : "Calibration saved to keyboard flash.", "ok");
+      return true;
+    } catch (err) {
+      toast(err.message || "Failed to exit calibration scan.", "err");
+      return false;
+    } finally {
+      setBusy(false);
+      renderCalibrationPanel();
+      renderToolbarAndQuickBar();
+      renderKeyboard();
+    }
+  }
+
   function pickColorFromKey(keyId) {
     if (!state.data) return;
     const prof = curProfile();
@@ -891,6 +1101,7 @@
     } else {
       if (state.lastPollStats) renderPollingStats(state.lastPollStats);
       updateUndoRedoButtons();
+      renderCalibrationPanel();
     }
   }
 
@@ -1026,6 +1237,16 @@
     bar.innerHTML = warns.map(w => `<div class="warn-pill">${escHtml(w)}</div>`).join("");
     bar.hidden = warns.length === 0;
 
+    if (!s.connected && cal.stage !== "idle") {
+      clearCalTimers();
+      cal.stage = "idle";
+      cal.down.clear();
+      if (state.activeTab === "performance") {
+        renderToolbarAndQuickBar();
+        renderKeyboard();
+      }
+    }
+    renderCalibrationPanel();
     if (state.data) renderLightingPanel();
   }
 
@@ -1149,6 +1370,19 @@
       state.kbSelectedKey = keyId;
       renderKeyboard();
       renderKeybindingsPanel();
+    } else if (state.activeTab === "performance" && cal.stage === "scan") {
+      const prev = cal.counts.get(keyId) || 0;
+      if (e.ctrlKey) {
+        if (prev > 0) {
+          cal.counts.delete(keyId);
+          cal.totalPresses = Math.max(0, cal.totalPresses - prev);
+        }
+      } else {
+        cal.counts.set(keyId, prev + 1);
+        cal.totalPresses++;
+      }
+      updateCalVisual(keyId);
+      renderCalibrationStats();
     }
   }
 
@@ -1287,13 +1521,27 @@
           valEl.innerHTML = `<span class="key-kb-tag">${escHtml(tag)}</span>`;
         }
       } else if (state.activeTab === "performance") {
-        if (keyTest.tested.has(k.id)) el.classList.add("kt-tested");
-        if (keyTest.down.has(k.id)) el.classList.add("kt-down");
-        if (keyTest.chatter.has(k.id)) {
-          el.classList.add("kt-chatter");
-          const ms = keyTest.chatter.get(k.id);
-          el.title = `${k.label}: chatter detected (${ms.toFixed(1)} ms)`;
-          valEl.innerHTML = `<span style="color:#fca5a5;font-size:8.5px">${ms.toFixed(0)}ms</span>`;
+        if (cal.stage === "scan") {
+          const cnt = cal.counts.get(k.id) || 0;
+          const isDown = cal.down.has(k.id);
+          if (isDown) el.classList.add("cal-down");
+          else if (cnt === 0) el.classList.add("cal-pending");
+          else if (cnt === 1) el.classList.add("cal-hit-1");
+          else if (cnt === 2) el.classList.add("cal-hit-2");
+          else el.classList.add("cal-hit-3");
+          el.title = cnt > 0 ? `${k.label}: pressed ${cnt}x (Ctrl+click to clear)` : `${k.label}: unpressed (press key or click to mark)`;
+          if (cnt > 0) {
+            valEl.innerHTML = `<span class="mono" style="font-size:8.5px">${cnt}x</span>`;
+          }
+        } else {
+          if (keyTest.tested.has(k.id)) el.classList.add("kt-tested");
+          if (keyTest.down.has(k.id)) el.classList.add("kt-down");
+          if (keyTest.chatter.has(k.id)) {
+            el.classList.add("kt-chatter");
+            const ms = keyTest.chatter.get(k.id);
+            el.title = `${k.label}: chatter detected (${ms.toFixed(1)} ms)`;
+            valEl.innerHTML = `<span style="color:#fca5a5;font-size:8.5px">${ms.toFixed(0)}ms</span>`;
+          }
         }
       }
     }
@@ -1391,10 +1639,13 @@
     } else if (state.activeTab === "keybindings") {
       left.innerHTML = `<span class="muted">Click any key to edit its binding</span>`;
       attachHistoryButtons();
+    } else if (cal.stage === "scan") {
+      left.innerHTML = `<span class="muted">Calibration Scan Active - press every key all the way down</span>`;
+      right.innerHTML = `<div class="legend-row"><span><i class="legend-dot" style="background:#3a4660"></i>Unpressed</span><span><i class="legend-dot" style="background:#10b981"></i>1x</span><span><i class="legend-dot" style="background:#06b6d4"></i>2x</span><span><i class="legend-dot" style="background:#f59e0b"></i>3x+</span><span><i class="legend-dot" style="background:#38bdf8"></i>Held</span></div>`;
     } else {
       left.innerHTML = keyTest.active
         ? `<span class="muted">Key Tester active - press keys to verify matrix (green = OK, red = chatter)</span>`
-        : `<span class="muted">Hardware diagnostics, key tester, calibration, and polling</span>`;
+        : `<span class="muted">Hardware diagnostics, calibration, key tester, and polling</span>`;
     }
   }
 
@@ -1654,6 +1905,7 @@
     $("#perfDebounce").value = String(l.debounceMs ?? 2);
     $("#lblDebounce").textContent = `${l.debounceMs ?? 2} ms`;
     renderKeyTestStats();
+    renderCalibrationPanel();
   }
 
   function renderPollingStats(st) {
@@ -1704,7 +1956,13 @@
     });
 
     $$(".tab-btn").forEach(btn => {
-      btn.onclick = () => {
+      btn.onclick = async () => {
+        if (btn.dataset.tab === state.activeTab) return;
+        if (cal.stage === "scan") {
+          if (!confirm("Calibration scan is still active on the keyboard. Save and finish calibration before switching tabs?")) return;
+          const ok = await finishGuidedCalibration(false);
+          if (!ok) return;
+        }
         if (state.activeTab === "performance" && btn.dataset.tab !== "performance" && keyTest.active) {
           keyTest.active = false;
           keyTest.down.clear();
@@ -1754,6 +2012,9 @@
       if (!webHid) return;
       try {
         if (webHid.isConnected()) {
+          if (cal.stage === "scan") {
+            await finishGuidedCalibration(true);
+          }
           await webHid.disconnect();
           await refreshStatus(false, false);
           toast("Keyboard disconnected.");
@@ -1969,7 +2230,19 @@
       syncLightingPreviewLoop();
     });
 
+    window.addEventListener("beforeunload", (e) => {
+      if (cal.stage === "scan") {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+
     window.addEventListener("blur", () => {
+      if (cal.stage === "scan" && cal.down.size > 0) {
+        const held = [...cal.down];
+        cal.down.clear();
+        if (state.activeTab === "performance") held.forEach(updateCalVisual);
+      }
       if (keyTest.active && keyTest.down.size > 0) {
         const held = [...keyTest.down];
         keyTest.down.clear();
@@ -1978,6 +2251,14 @@
     });
 
     window.addEventListener("keyup", (e) => {
+      if (cal.stage === "scan" && state.activeTab === "performance") {
+        cal.down.delete(e.code);
+        if (fx.keyMap.has(e.code)) {
+          e.preventDefault();
+          updateCalVisual(e.code);
+        }
+        return;
+      }
       if (!keyTest.active || state.activeTab !== "performance") return;
       keyTest.down.delete(e.code);
       if (fx.keyMap.has(e.code)) {
@@ -1990,6 +2271,27 @@
     window.addEventListener("keydown", (e) => {
       if (!$("#modalBackdrop").hidden) {
         if (e.key === "Escape") closeModal();
+        return;
+      }
+      if (cal.stage === "scan" && state.activeTab === "performance") {
+        if (e.code === "F12" && (e.ctrlKey || e.shiftKey)) return;
+        if (fx.keyMap.has(e.code) || e.code === "Enter" || e.code === "Space" || e.code === "NumpadEnter") {
+          e.preventDefault();
+        }
+        if (e.repeat) return;
+        cal.receivedKeyEvent = true;
+        if (cal.noInputTimerId) {
+          clearTimeout(cal.noInputTimerId);
+          cal.noInputTimerId = 0;
+        }
+        $("#calNoInputHint").hidden = true;
+        cal.down.add(e.code);
+        if (fx.keyMap.has(e.code)) {
+          cal.counts.set(e.code, (cal.counts.get(e.code) || 0) + 1);
+          cal.totalPresses++;
+          updateCalVisual(e.code);
+          renderCalibrationStats();
+        }
         return;
       }
       if (keyTest.active && state.activeTab === "performance") {
@@ -2438,11 +2740,53 @@
       } catch (e) { toast(e.message, "err"); }
     };
 
+    $("#btnCalStart").onclick = startGuidedCalibration;
+    $("#btnCalFinish").onclick = () => finishGuidedCalibration(false);
+    $("#btnCalResetMap").onclick = resetCalHeatmap;
+    $("#btnCalAbort").onclick = () => finishGuidedCalibration(true);
+    $("#btnCalDone").onclick = () => {
+      cal.stage = "idle";
+      renderCalibrationPanel();
+      renderToolbarAndQuickBar();
+      renderKeyboard();
+    };
+    $("#btnCalVerifyTravel").onclick = () => {
+      cal.stage = "idle";
+      renderCalibrationPanel();
+      state.activeTab = "actuation";
+      $$(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === "actuation"));
+      $$(".panel").forEach(p => p.classList.toggle("active", p.id === "panel-actuation"));
+      renderToolbarAndQuickBar();
+      renderKeyboard();
+      const viz = $("#toggleViz");
+      if (viz && !viz.checked && state.status?.connected) {
+        viz.checked = true;
+        viz.onchange({ target: viz });
+      }
+    };
+
     const runCal = async (stage, label) => {
       setBusy(true, label);
       try {
         const res = await api.send("POST", `/api/calibration/${stage}`);
         toast(res.message, res.success ? "ok" : "err");
+        if (res.success && stage === 1) {
+          clearCalTimers();
+          cal.down.clear();
+          cal.stage = "idle";
+          renderCalibrationPanel();
+          renderToolbarAndQuickBar();
+          renderKeyboard();
+        } else if (res.success && stage === 3) {
+          enterCalScanMode();
+        } else if (res.success && stage === 4) {
+          clearCalTimers();
+          cal.down.clear();
+          cal.stage = "done";
+          renderCalibrationPanel();
+          renderToolbarAndQuickBar();
+          renderKeyboard();
+        }
       } catch (e) { toast(e.message, "err"); }
       finally { setBusy(false); }
     };
