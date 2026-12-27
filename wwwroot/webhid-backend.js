@@ -150,7 +150,12 @@
 
     async function bindPairedDevices() {
       if (!("hid" in navigator)) return false;
-      const devs = await navigator.hid.getDevices();
+      let devs = [];
+      try {
+        devs = await navigator.hid.getDevices();
+      } catch {
+        return false;
+      }
       let foundFeat = null;
       let foundSpec = null;
       for (const d of devs) {
@@ -198,11 +203,11 @@
       const dev = picked.find(d => hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) || picked[0];
       const spec = P.findSupportedSpec(dev.vendorId, dev.productId);
       if (!spec) throw new Error("Unsupported HID device selected.");
+      await ensureOpen(dev);
+      await closeQuietly(dev);
       manualDisconnect = false;
       featureDev = dev;
       connectedSpec = spec;
-      await ensureOpen(featureDev);
-      await closeQuietly(featureDev);
       await bindPairedDevices();
       log(`WebHID connected: ${spec.name} (${spec.filter})`);
       return true;
@@ -210,19 +215,21 @@
 
     async function disconnect() {
       manualDisconnect = true;
-      detachInput();
-      if (vizActive && featureDev) {
-        try { await sendFeatureNoLock(P.buildVisualization(false)); } catch {}
-      }
-      if (inputDev && inputDev !== featureDev) {
-        await closeQuietly(inputDev);
-      }
-      await closeQuietly(featureDev);
-      featureDev = null;
-      inputDev = null;
-      connectedSpec = null;
-      vizActive = false;
-      log("WebHID disconnected.");
+      return enqueueIo(async () => {
+        detachInput();
+        if (vizActive && featureDev) {
+          try { await sendFeatureNoLock(P.buildVisualization(false)); } catch {}
+        }
+        if (inputDev && inputDev !== featureDev) {
+          await closeQuietly(inputDev);
+        }
+        await closeQuietly(featureDev);
+        featureDev = null;
+        inputDev = null;
+        connectedSpec = null;
+        vizActive = false;
+        log("WebHID disconnected.");
+      });
     }
 
     async function getStatus(queryFirmware = true, queryFlash = true) {

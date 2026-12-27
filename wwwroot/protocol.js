@@ -484,14 +484,12 @@
           colorFlat[i * 3 + 2] = b;
           modes[i] = mode;
         }
-      } else if (Object.prototype.hasOwnProperty.call(keyMap, entry.key)) {
+      } else if (entry.key && Object.prototype.hasOwnProperty.call(keyMap, entry.key)) {
         const idx = keyMap[entry.key];
         colorFlat[idx * 3] = r;
         colorFlat[idx * 3 + 1] = g;
         colorFlat[idx * 3 + 2] = b;
         modes[idx] = mode;
-      } else {
-        throw new Error(`Unknown lighting key: ${entry.key}`);
       }
     }
 
@@ -676,11 +674,15 @@
     return { schemaVersion: 1, activeProfileIndex: 0, profiles };
   }
 
+  function isPlainObj(v) {
+    return Boolean(v) && typeof v === "object" && !Array.isArray(v);
+  }
+
   function sanitizeStudioData(data) {
-    const out = data && typeof data === "object" ? data : createDefaultStudioData();
+    const out = isPlainObj(data) ? data : createDefaultStudioData();
     out.schemaVersion = 1;
     out.activeProfileIndex = clamp(Math.trunc(out.activeProfileIndex ?? 0), 0, 2);
-    const rawProfs = Array.isArray(out.profiles) ? out.profiles.filter(Boolean).slice(0, 3) : [];
+    const rawProfs = Array.isArray(out.profiles) ? out.profiles.filter(isPlainObj).slice(0, 3) : [];
     const def = createDefaultStudioData();
     while (rawProfs.length < 3) rawProfs.push(def.profiles[rawProfs.length]);
     out.profiles = rawProfs;
@@ -695,7 +697,7 @@
       prof.index = p;
       prof.name = typeof prof.name === "string" && prof.name.trim() ? prof.name.trim().slice(0, 40) : `Profile ${p + 1}`;
       prof.activeLayerIndex = clamp(Math.trunc(prof.activeLayerIndex ?? 0), 0, 2);
-      prof.baseLighting = prof.baseLighting || {};
+      prof.baseLighting = isPlainObj(prof.baseLighting) ? prof.baseLighting : {};
       const effKey = String(prof.baseLighting.effect || "").toLowerCase();
       if (!Object.prototype.hasOwnProperty.call(EFFECT_MAP, effKey)) prof.baseLighting.effect = "NormallyOn";
       else prof.baseLighting.effect = REVERSE_EFFECT_MAP[EFFECT_MAP[effKey]];
@@ -704,11 +706,11 @@
       prof.baseLighting.brightness = clamp(Math.trunc(prof.baseLighting.brightness ?? 75), 0, 100);
       prof.baseLighting.speed = clamp(Math.trunc(prof.baseLighting.speed ?? 50), 0, 100);
 
-      prof.perKeyLighting = prof.perKeyLighting || { brightness: 100, keys: [] };
+      prof.perKeyLighting = isPlainObj(prof.perKeyLighting) ? prof.perKeyLighting : { brightness: 100, keys: [] };
       prof.perKeyLighting.brightness = clamp(Math.trunc(prof.perKeyLighting.brightness ?? 100), 0, 100);
       const ledMap = new Map();
       for (const k of (Array.isArray(prof.perKeyLighting.keys) ? prof.perKeyLighting.keys : [])) {
-        if (!k || !k.key) continue;
+        if (!isPlainObj(k) || typeof k.key !== "string" || !k.key) continue;
         if (k.key !== "Badge" && k.key !== "Sidelight" && !Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k.key)) continue;
         ledMap.set(k.key, {
           key: k.key,
@@ -718,7 +720,7 @@
       }
       prof.perKeyLighting.keys = Array.from(ledMap.values());
 
-      const rawLayers = Array.isArray(prof.layers) ? prof.layers.filter(Boolean).slice(0, 3) : [];
+      const rawLayers = Array.isArray(prof.layers) ? prof.layers.filter(isPlainObj).slice(0, 3) : [];
       while (rawLayers.length < 3) rawLayers.push(def.profiles[p].layers[rawLayers.length]);
       prof.layers = rawLayers;
 
@@ -727,9 +729,9 @@
         layer.index = l;
         if (!Object.prototype.hasOwnProperty.call(POLLING_RATE_MAP, layer.pollingRateHz)) layer.pollingRateHz = 1000;
         layer.debounceMs = clamp(Math.trunc(layer.debounceMs ?? 2), 0, 20);
-        layer.actuation = layer.actuation || {};
+        layer.actuation = isPlainObj(layer.actuation) ? layer.actuation : {};
         layer.actuation.deadzoneMm = round1(layer.actuation.deadzoneMm, 3.7);
-        layer.actuation.global = layer.actuation.global || {};
+        layer.actuation.global = isPlainObj(layer.actuation.global) ? layer.actuation.global : {};
         layer.actuation.global.pressMm = round1(layer.actuation.global.pressMm, 2.0);
         layer.actuation.global.rapidTrigger = Boolean(layer.actuation.global.rapidTrigger);
         layer.actuation.global.rtPressMm = round1(layer.actuation.global.rtPressMm, 0.2);
@@ -737,7 +739,7 @@
 
         const actMap = new Map();
         for (const k of (Array.isArray(layer.actuation.perKey) ? layer.actuation.perKey : [])) {
-          if (!k || !Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k.key)) continue;
+          if (!isPlainObj(k) || typeof k.key !== "string" || !Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k.key)) continue;
           actMap.set(k.key, {
             key: k.key,
             pressMm: round1(k.pressMm, 1.0),
@@ -748,7 +750,7 @@
         }
         layer.actuation.perKey = Array.from(actMap.values());
 
-        layer.keybindings = layer.keybindings || {};
+        layer.keybindings = isPlainObj(layer.keybindings) ? layer.keybindings : {};
         const hasPhys = (k) => Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k);
         const hasHid = (k) => Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, k);
 

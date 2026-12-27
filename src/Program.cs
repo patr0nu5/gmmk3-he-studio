@@ -37,6 +37,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
 
 string url = $"http://127.0.0.1:{port}";
 builder.WebHost.UseUrls(url);
+builder.WebHost.ConfigureKestrel(opts => opts.Limits.MaxRequestBodySize = 5 * 1024 * 1024);
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
 
 builder.Services.AddSingleton<EventBus>();
@@ -50,17 +51,18 @@ builder.Services.ConfigureHttpJsonOptions(opts =>
 
 var app = builder.Build();
 
-app.UseDefaultFiles();
-app.UseStaticFiles(new StaticFileOptions
-{
-    OnPrepareResponse = ctx =>
-    {
-        ctx.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
-    }
-});
-
 app.Use(async (ctx, next) =>
 {
+    string host = ctx.Request.Host.Value ?? "";
+    bool validHost = host.Equals($"127.0.0.1:{port}", StringComparison.OrdinalIgnoreCase) ||
+                     host.Equals($"localhost:{port}", StringComparison.OrdinalIgnoreCase);
+    if (!validHost)
+    {
+        ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        await ctx.Response.WriteAsJsonAsync(new ApplyResultDto { Success = false, Message = "Invalid Host header." });
+        return;
+    }
+
     if (ctx.Request.Path.StartsWithSegments("/api") &&
         !HttpMethods.IsGet(ctx.Request.Method) &&
         !HttpMethods.IsHead(ctx.Request.Method))
@@ -72,9 +74,13 @@ app.Use(async (ctx, next) =>
             return uri.Scheme == "http" && (uri.Host == "127.0.0.1" || uri.Host == "localhost") && uri.Port == p;
         }
 
+        string? secFetch = ctx.Request.Headers["Sec-Fetch-Site"].FirstOrDefault();
+        bool badFetchSite = !string.IsNullOrEmpty(secFetch) &&
+                            !secFetch.Equals("same-origin", StringComparison.OrdinalIgnoreCase) &&
+                            !secFetch.Equals("none", StringComparison.OrdinalIgnoreCase);
         string? origin = ctx.Request.Headers.Origin.FirstOrDefault();
         string? referer = ctx.Request.Headers.Referer.FirstOrDefault();
-        if (!IsAllowedOrigin(origin, port) || (string.IsNullOrEmpty(origin) && !IsAllowedOrigin(referer, port)))
+        if (badFetchSite || !IsAllowedOrigin(origin, port) || (string.IsNullOrEmpty(origin) && !IsAllowedOrigin(referer, port)))
         {
             ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
             await ctx.Response.WriteAsJsonAsync(new ApplyResultDto { Success = false, Message = "Cross-origin API writes are forbidden." });
@@ -82,6 +88,15 @@ app.Use(async (ctx, next) =>
         }
     }
     await next();
+});
+
+app.UseDefaultFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers.CacheControl = "no-cache, no-store, must-revalidate";
+    }
 });
 
 var jsonOpts = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
@@ -405,7 +420,7 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
 app.MapPost("/api/keybindings/clear", async (ClearBindingRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
 {
     var keyMap = Protocol.GetPhysicalKeyMap(hid.GetConnectedLayout());
-    if (!keyMap.TryGetValue(req.Key, out byte phys))
+    if (string.IsNullOrEmpty(req.Key) || !keyMap.TryGetValue(req.Key, out byte phys))
         return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key for active layout: {req.Key}" });
 
     int p = Math.Clamp(req.ProfileIndex, 0, 2);

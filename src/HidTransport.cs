@@ -574,6 +574,7 @@ public sealed class HidTransport : IDisposable
         var (inPath, caps, _) = FindInterface(VendorUsagePage, InputUsage);
         if (inPath is null)
         {
+            _vizActive = false;
             _bus.Log("Input HID endpoint (UP=0xFFFF U=0x0001) not found for live travel.");
             return;
         }
@@ -596,6 +597,7 @@ public sealed class HidTransport : IDisposable
                 );
                 if (handle.IsInvalid)
                 {
+                    if (ReferenceEquals(_vizCts, cts)) _vizActive = false;
                     _bus.Log($"Live travel reader open failed (Win32 error {Marshal.GetLastWin32Error()}).");
                     return;
                 }
@@ -643,9 +645,12 @@ public sealed class HidTransport : IDisposable
             catch (OperationCanceledException)
             {
             }
+            catch (ObjectDisposedException)
+            {
+            }
             catch (Exception ex)
             {
-                _vizActive = false;
+                if (ReferenceEquals(_vizCts, cts)) _vizActive = false;
                 _bus.Log($"Live travel reader stopped: {ex.Message}");
             }
         }, cts.Token);
@@ -656,9 +661,10 @@ public sealed class HidTransport : IDisposable
         var cts = Interlocked.Exchange(ref _vizCts, null);
         if (cts is not null)
         {
+            bool completed = false;
             try { cts.Cancel(); } catch { }
-            try { _vizTask?.Wait(500); } catch { }
-            cts.Dispose();
+            try { completed = _vizTask?.Wait(500) ?? true; } catch { completed = true; }
+            if (completed) cts.Dispose();
             _vizTask = null;
         }
     }
@@ -692,30 +698,33 @@ public sealed class HidTransport : IDisposable
         if (_disposed) return;
         _disposed = true;
         _bus.AllSubscribersDisconnected -= ScheduleVisualizationAutoStop;
-        _vizIdleCts?.Cancel();
-        _vizIdleCts?.Dispose();
+        var idleCts = Interlocked.Exchange(ref _vizIdleCts, null);
+        try { idleCts?.Cancel(); } catch { }
+        idleCts?.Dispose();
         StopVisualizationReader();
+        bool gateAcquired = false;
         try
         {
-            if (_vizActive && _ioGate.Wait(500))
+            gateAcquired = _ioGate.Wait(500);
+            if (gateAcquired && _vizActive)
             {
-                try
+                var (featPath, _, _) = FindInterface(VendorUsagePage, FeatureUsage);
+                if (featPath is not null)
                 {
-                    var (featPath, _, _) = FindInterface(VendorUsagePage, FeatureUsage);
-                    if (featPath is not null)
-                    {
-                        using var handle = OpenFeatureHandle(featPath);
-                        SendFeatureNoLock(handle, Protocol.BuildVisualization(false));
-                    }
-                    _vizActive = false;
+                    using var handle = OpenFeatureHandle(featPath);
+                    SendFeatureNoLock(handle, Protocol.BuildVisualization(false));
                 }
-                finally
-                {
-                    _ioGate.Release();
-                }
+                _vizActive = false;
             }
         }
         catch { }
-        _ioGate.Dispose();
+        finally
+        {
+            if (gateAcquired)
+            {
+                _ioGate.Release();
+                _ioGate.Dispose();
+            }
+        }
     }
 }

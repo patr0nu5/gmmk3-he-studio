@@ -1773,11 +1773,12 @@
       kb.toggles = kb.toggles.filter(x => x.triggerKey !== keyId);
       kb.dks = kb.dks.filter(x => x.triggerKey !== keyId);
 
+      const slotScope = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:${keyId}`;
       const t = $("#kbType").value;
       if (t === "default") {
-        if (wasBound) state.pendingClearedKeys.add(keyId);
+        if (wasBound) state.pendingClearedKeys.add(slotScope);
       } else {
-        state.pendingClearedKeys.delete(keyId);
+        state.pendingClearedKeys.delete(slotScope);
       }
       if (t === "remap") {
         kb.remaps.push({
@@ -1840,14 +1841,17 @@
     $("#btnFlashKeybindings").onclick = async () => {
       setBusy(true, "Flashing keybindings...");
       try {
-        for (const clearedKey of [...state.pendingClearedKeys]) {
+        const prefix = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:`;
+        for (const entry of [...state.pendingClearedKeys]) {
+          if (!entry.startsWith(prefix)) continue;
+          const clearedKey = entry.slice(prefix.length);
           const clrRes = await api.send("POST", "/api/keybindings/clear", {
             profileIndex: state.data.activeProfileIndex,
             layerIndex: curProfile().activeLayerIndex,
             key: clearedKey
           });
           if (!clrRes.success) throw new Error(clrRes.message);
-          state.pendingClearedKeys.delete(clearedKey);
+          state.pendingClearedKeys.delete(entry);
         }
         const res = await api.send("POST", "/api/apply/keybindings", state.data);
         if (res.success) markDirty("keybindings", false);
@@ -2013,16 +2017,16 @@
     connectEvents();
 
     const [syncRes, logs, pollStats] = await Promise.all([
-      api.send("POST", "/api/hardware/sync"),
-      api.get("/api/logs"),
-      api.get("/api/polling")
+      api.send("POST", "/api/hardware/sync").catch(err => ({ success: false, message: err.message || "Sync failed", status: null, data: null })),
+      api.get("/api/logs").catch(() => []),
+      api.get("/api/polling").catch(() => null)
     ]);
     state.data = syncRes.data || await api.get("/api/profiles");
-    state.status = syncRes.status;
+    state.status = syncRes.status || await api.get("/api/status?fw=false&flash=false").catch(() => null);
     logs.forEach(l => appendLog(l.message));
     renderStatus();
     renderAll();
-    renderPollingStats(pollStats);
+    if (pollStats) renderPollingStats(pollStats);
     if (syncRes.success) {
       toast(syncRes.message, "ok");
     }

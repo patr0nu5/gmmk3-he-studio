@@ -303,7 +303,7 @@ public static class Protocol
 
             prof.PerKeyLighting.Brightness = Math.Clamp(prof.PerKeyLighting.Brightness, 0, 100);
             prof.PerKeyLighting.Keys = prof.PerKeyLighting.Keys
-                .Where(k => k.Key == "Badge" || k.Key == "Sidelight" || PhysicalKeyMap.ContainsKey(k.Key))
+                .Where(k => k is not null && !string.IsNullOrEmpty(k.Key) && (k.Key == "Badge" || k.Key == "Sidelight" || PhysicalKeyMap.ContainsKey(k.Key)))
                 .GroupBy(k => k.Key)
                 .Select(g =>
                 {
@@ -323,7 +323,7 @@ public static class Protocol
                 layer.Actuation.Global.RtReleaseMm = Math.Round(Math.Clamp(layer.Actuation.Global.RtReleaseMm, 0.1, 4.0), 1);
 
                 layer.Actuation.PerKey = layer.Actuation.PerKey
-                    .Where(k => PhysicalKeyMap.ContainsKey(k.Key))
+                    .Where(k => k is not null && !string.IsNullOrEmpty(k.Key) && PhysicalKeyMap.ContainsKey(k.Key))
                     .GroupBy(k => k.Key)
                     .Select(g =>
                     {
@@ -336,7 +336,7 @@ public static class Protocol
                     .ToList();
 
                 layer.Keybindings.Remaps = layer.Keybindings.Remaps
-                    .Where(r => r is not null && PhysicalKeyMap.ContainsKey(r.SourceKey) && HidKeyCodeMap.ContainsKey(r.TargetKey))
+                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && !string.IsNullOrEmpty(r.TargetKey) && PhysicalKeyMap.ContainsKey(r.SourceKey) && HidKeyCodeMap.ContainsKey(r.TargetKey))
                     .GroupBy(r => r.SourceKey)
                     .Select(g =>
                     {
@@ -347,7 +347,7 @@ public static class Protocol
                     })
                     .ToList();
                 layer.Keybindings.ModTaps = layer.Keybindings.ModTaps
-                    .Where(m => m is not null && PhysicalKeyMap.ContainsKey(m.TriggerKey) && HidKeyCodeMap.ContainsKey(m.TapKey))
+                    .Where(m => m is not null && !string.IsNullOrEmpty(m.TriggerKey) && !string.IsNullOrEmpty(m.TapKey) && PhysicalKeyMap.ContainsKey(m.TriggerKey) && HidKeyCodeMap.ContainsKey(m.TapKey))
                     .GroupBy(m => m.TriggerKey)
                     .Select(g =>
                     {
@@ -359,7 +359,7 @@ public static class Protocol
                     })
                     .ToList();
                 layer.Keybindings.Toggles = layer.Keybindings.Toggles
-                    .Where(t => t is not null && PhysicalKeyMap.ContainsKey(t.TriggerKey) && HidKeyCodeMap.ContainsKey(t.ToggleKey) && HidKeyCodeMap.ContainsKey(t.TriggerKey))
+                    .Where(t => t is not null && !string.IsNullOrEmpty(t.TriggerKey) && !string.IsNullOrEmpty(t.ToggleKey) && PhysicalKeyMap.ContainsKey(t.TriggerKey) && HidKeyCodeMap.ContainsKey(t.ToggleKey) && HidKeyCodeMap.ContainsKey(t.TriggerKey))
                     .GroupBy(t => t.TriggerKey)
                     .Select(g =>
                     {
@@ -369,7 +369,7 @@ public static class Protocol
                     })
                     .ToList();
                 layer.Keybindings.Dks = layer.Keybindings.Dks
-                    .Where(d => d is not null && PhysicalKeyMap.ContainsKey(d.TriggerKey))
+                    .Where(d => d is not null && !string.IsNullOrEmpty(d.TriggerKey) && PhysicalKeyMap.ContainsKey(d.TriggerKey))
                     .GroupBy(d => d.TriggerKey)
                     .Select(g =>
                     {
@@ -637,7 +637,7 @@ public static class Protocol
                     modes[i] = mode;
                 }
             }
-            else if (keyMap.TryGetValue(entry.Key, out byte idx))
+            else if (!string.IsNullOrEmpty(entry.Key) && keyMap.TryGetValue(entry.Key, out byte idx))
             {
                 colorFlat[idx * 3] = r;
                 colorFlat[idx * 3 + 1] = g;
@@ -646,7 +646,7 @@ public static class Protocol
             }
             else
             {
-                throw new ArgumentException($"Unknown lighting key: {entry.Key}");
+                continue;
             }
         }
 

@@ -110,9 +110,13 @@ for (let id = 0; id <= 18; id++) {
   assertEq(0xAA, b75.colorPages[4][9 + 28], "75% Badge slot 84 R");
   assertEq(1, b75.modePages[1][9 + 28], "75% Badge mode");
 
-  const b65 = P.buildPerKeyLightingReports({ brightness: 100, keys: [{ key: "Badge", color: "#00BBCC", breathing: false }] }, "65");
+  const b65 = P.buildPerKeyLightingReports({ brightness: 100, keys: [{ key: "Badge", color: "#00BBCC", breathing: false }, { key: "Numpad0", color: "#FFFFFF", breathing: false }] }, "65");
   assertEq(0xBB, b65.colorPages[4][9 + 35], "65% Badge slot 86 G");
   assertEq(1, b65.modePages[1][9 + 30], "65% Badge mode");
+
+  const mal = P.sanitizeStudioData({ profiles: ["bad", { baseLighting: "bad", perKeyLighting: 42, layers: ["x"] }] });
+  assertEq(3, mal.profiles.length, "Malformed profiles sanitized to 3");
+  assertEq("NormallyOn", mal.profiles[0].baseLighting.effect, "Malformed baseLighting fallback");
 }
 
 {

@@ -416,5 +416,24 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq("GloriousMode", res.Data?.Profiles[1].BaseLighting.Effect, "CORE profile 2 order preserved");
 }
 
+{
+    var (c65, m65) = Protocol.BuildPerKeyLightingReports(new PerKeyLightingConfig
+    {
+        Keys = [
+            new PerKeyLedEntry { Key = "Badge", Color = "#00BBCC", Breathing = false },
+            new PerKeyLedEntry { Key = "Numpad0", Color = "#FFFFFF", Breathing = false }
+        ]
+    }, "65");
+    AssertEq(9, c65.Count, "65% skips 100%-only Numpad0 cleanly");
+    AssertEq((byte)1, m65[1][9 + 30], "65% Badge still mapped after skipping Numpad0");
+
+    var dirty = ProfileStore.CreateDefaultData();
+    dirty.Profiles[0].PerKeyLighting.Keys.Add(new PerKeyLedEntry { Key = null!, Color = "#FF0000" });
+    dirty.Profiles[0].Layers[0].Actuation.PerKey.Add(new PerKeyActuationConfig { Key = null!, PressMm = 1.0 });
+    dirty.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = null!, TargetKey = null! });
+    Protocol.SanitizeStudioData(dirty);
+    AssertEq(true, dirty.Profiles[0].PerKeyLighting.Keys.All(k => !string.IsNullOrEmpty(k.Key)), "SanitizeStudioData drops null keys safely");
+}
+
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");
 return failed == 0 ? 0 : 1;
