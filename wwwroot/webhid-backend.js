@@ -82,9 +82,24 @@
     function onInputReport(e) {
       const view = e.data;
       const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-      const start = bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 5 ? 1 : 0;
-      if (bytes.length >= start + 3 && bytes[start] === 5 && bytes[start + 1] === 27) {
-        const raw = bytes[start + 2];
+      let cmd = -1;
+      let b1 = 0;
+      let b2 = 0;
+      if (e.reportId === 5 && bytes.length >= 2) {
+        cmd = bytes[0];
+        b1 = bytes[1];
+        b2 = bytes.length >= 3 ? bytes[2] : 0;
+      } else {
+        const start = bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 5 ? 1 : 0;
+        if (bytes.length >= start + 3 && bytes[start] === 5) {
+          cmd = bytes[start + 1];
+          b1 = bytes[start + 2];
+          b2 = bytes.length >= start + 4 ? bytes[start + 3] : 0;
+        }
+      }
+
+      if (cmd === 27) {
+        const raw = b1;
         const clamped = Math.min(40, Math.max(0, raw));
         emit({
           type: "travel",
@@ -92,11 +107,11 @@
           travelMm: Math.round((clamped / 10.0) * 100) / 100,
           percent: Math.round((clamped / 40.0) * 100)
         });
-      } else if (bytes.length >= start + 4 && bytes[start] === 5 && bytes[start + 1] === 1) {
+      } else if (cmd === 1) {
         emit({
           type: "profile_changed",
-          profileIndex: bytes[start + 2],
-          layerIndex: bytes[start + 3]
+          profileIndex: b1,
+          layerIndex: b2
         });
       }
     }
@@ -370,41 +385,51 @@
         return { success: false, packetsSent: 0, message: "Keyboard not connected.", logs: [] };
       }
 
-      if (enabled && !inputDev && "hid" in navigator) {
-        await bindPairedDevices();
-        if (!inputDev && connectedSpec) {
-          try {
-            const picked = await navigator.hid.requestDevice({
-              filters: [{
-                vendorId: connectedSpec.vid,
-                productId: connectedSpec.pid,
-                usagePage: P.VENDOR_USAGE_PAGE,
-                usage: P.INPUT_USAGE
-              }]
-            });
-            if (picked && picked.length > 0) {
-              inputDev = picked[0];
-            }
-          } catch {}
+      if (enabled && !inputDev && "hid" in navigator && connectedSpec) {
+        try {
+          const picked = await navigator.hid.requestDevice({
+            filters: [{
+              vendorId: connectedSpec.vid,
+              productId: connectedSpec.pid,
+              usagePage: P.VENDOR_USAGE_PAGE,
+              usage: P.INPUT_USAGE
+            }]
+          });
+          if (picked && picked.length > 0) {
+            inputDev = picked.find(d => hasCollection(d, P.VENDOR_USAGE_PAGE, P.INPUT_USAGE)) || picked[0];
+          }
+        } catch (ex) {
+          log(`Travel input permission error: ${ex.message || ex}`);
+        }
+        if (!inputDev) {
+          await bindPairedDevices();
+        }
+        if (!inputDev) {
+          return {
+            success: false,
+            packetsSent: 0,
+            message: "Select the keyboard sensor interface in the browser prompt to enable Live Travel Test.",
+            logs: []
+          };
         }
       }
 
       return enqueueIo(async () => {
         try {
           if (!enabled) detachInput();
+          if (enabled && inputDev) {
+            await ensureOpen(inputDev);
+            inputDev.removeEventListener("inputreport", onInputReport);
+            inputDev.addEventListener("inputreport", onInputReport);
+          }
           await sendFeatureNoLock(P.buildVisualization(enabled));
           await sleep(150);
           vizActive = enabled;
-          if (enabled && inputDev) {
-            await ensureOpen(inputDev);
-            inputDev.addEventListener("inputreport", onInputReport);
-          }
-          const msg = enabled
-            ? (inputDev ? "Live travel sensor enabled." : "Travel enabled on board, but input stream permission was not granted.")
-            : "Live travel sensor disabled.";
+          const msg = enabled ? "Live travel sensor enabled." : "Live travel sensor disabled.";
           log(msg);
           return { success: true, packetsSent: 1, message: msg, logs: [] };
         } catch (ex) {
+          detachInput();
           const msg = `Visualization toggle failed: ${ex.message || ex}`;
           log(msg);
           return { success: false, packetsSent: 0, message: msg, logs: [] };

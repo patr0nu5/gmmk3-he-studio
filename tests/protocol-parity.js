@@ -187,9 +187,34 @@ for (let id = 0; id <= 18; id++) {
   const fs = require("fs");
   const vm = require("vm");
   const store = new Map();
+  const mockListeners = new Set();
+  const mockFeatDev = {
+    vendorId: 0x342D,
+    productId: 0xE3DF,
+    opened: true,
+    collections: [{ usagePage: 0xFFFF, usage: 0x0002 }],
+    open: async () => {},
+    sendFeatureReport: async () => {},
+    receiveFeatureReport: async () => new DataView(new Uint8Array(64).buffer)
+  };
+  const mockInDev = {
+    vendorId: 0x342D,
+    productId: 0xE3DF,
+    opened: true,
+    collections: [{ usagePage: 0xFFFF, usage: 0x0001 }],
+    open: async () => {},
+    addEventListener: (ev, fn) => { if (ev === "inputreport") mockListeners.add(fn); },
+    removeEventListener: (ev, fn) => { if (ev === "inputreport") mockListeners.delete(fn); }
+  };
   const sandbox = {
     window: { GMMK3_PROTOCOL: P },
-    navigator: {},
+    navigator: {
+      hid: {
+        getDevices: async () => [mockFeatDev, mockInDev],
+        requestDevice: async () => [mockFeatDev],
+        addEventListener: () => {}
+      }
+    },
     localStorage: {
       getItem: (k) => store.has(k) ? store.get(k) : null,
       setItem: (k, v) => store.set(k, String(v))
@@ -206,12 +231,15 @@ for (let id = 0; id <= 18; id++) {
     Map,
     Set,
     Uint8Array,
+    DataView,
     Promise,
     Error,
     setTimeout
   };
   vm.runInNewContext(fs.readFileSync(require("path").join(__dirname, "../wwwroot/webhid-backend.js"), "utf8"), sandbox);
   const backend = sandbox.window.GMMK3_WEBHID.create();
+  const receivedEvents = [];
+  backend.subscribe(evt => receivedEvents.push(evt));
   const coreSample = {
     profiles: [{
       order: 0,
@@ -231,7 +259,8 @@ for (let id = 0; id <= 18; id++) {
       }
     }]
   };
-  backend.send("POST", "/api/import", coreSample).then(imported => {
+  (async () => {
+    const imported = await backend.send("POST", "/api/import", coreSample);
     assertEq("#FF1020", imported.profiles[0].baseLighting.color, "WebHID CORE import base color");
     assertEq(90, imported.profiles[0].baseLighting.brightness, "WebHID CORE import base brightness");
     assertEq("Badge", imported.profiles[0].perKeyLighting.keys[0].key, "WebHID CORE import Badge");
@@ -240,7 +269,23 @@ for (let id = 0; id <= 18; id++) {
     assertEq(8000, imported.profiles[0].layers[0].pollingRateHz, "WebHID CORE import polling");
     assertEq(0.4, imported.profiles[0].layers[0].actuation.perKey[0].pressMm, "WebHID CORE import KeyW 0.4mm");
     assertEq(true, imported.profiles[0].layers[0].actuation.perKey[0].rapidTrigger, "WebHID CORE import KeyW RT");
+
+    await backend.connect();
+    const vizRes = await backend.send("POST", "/api/visualization", { enabled: true });
+    assertEq(true, vizRes.success, "WebHID visualization enable");
+    for (const fn of mockListeners) {
+      fn({ reportId: 5, data: new DataView(new Uint8Array([27, 24, 0]).buffer) });
+      fn({ reportId: 5, data: new DataView(new Uint8Array([1, 2, 1]).buffer) });
+    }
+    const travelEvt = receivedEvents.find(e => e.type === "travel");
+    assertEq(24, travelEvt && travelEvt.rawValue, "WebHID ReportID=5 travel rawValue=24");
+    assertEq(2.4, travelEvt && travelEvt.travelMm, "WebHID ReportID=5 travelMm=2.4");
+    assertEq(60, travelEvt && travelEvt.percent, "WebHID ReportID=5 percent=60");
+    const profEvt = receivedEvents.find(e => e.type === "profile_changed");
+    assertEq(2, profEvt && profEvt.profileIndex, "WebHID ReportID=5 profile_changed profile=2");
+    assertEq(1, profEvt && profEvt.layerIndex, "WebHID ReportID=5 profile_changed layer=1");
+
     console.log(`ProtocolParityJS: ${passed} passed, ${failed} failed.`);
     process.exit(failed === 0 ? 0 : 1);
-  });
+  })();
 }
