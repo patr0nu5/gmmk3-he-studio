@@ -149,6 +149,15 @@ app.MapPost("/api/hardware/sync", async (HidTransport hid, RawInputMonitor raw, 
         {
             data.Profiles[p].Layers[l].PollingRateHz = hz;
         }
+
+        if (flash.SleepTimer is not null)
+        {
+            data.SleepTimer = new SleepTimerConfig
+            {
+                Enabled = flash.SleepTimer.Enabled,
+                IdleMinutes = flash.SleepTimer.IdleMinutes
+            };
+        }
     });
 
     var parts = new List<string>
@@ -159,6 +168,10 @@ app.MapPost("/api/hardware/sync", async (HidTransport hid, RawInputMonitor raw, 
         parts.Add($"Actuation={flash.ActuationModeName}");
     if (flash.BaseLighting is not null)
         parts.Add($"LED={flash.BaseLighting.Effect} {flash.BaseLighting.Color} ({flash.BaseLighting.Brightness}%)");
+    if (flash.SleepTimer is not null)
+        parts.Add(flash.SleepTimer.Enabled ? $"Sleep={flash.SleepTimer.IdleMinutes}m" : "Sleep=Off");
+    if (status.Battery is not null)
+        parts.Add($"Battery={status.Battery.Percent}%");
     if (flash.UsbPollingRateHz is int pHz)
         parts.Add($"USB={pHz}Hz");
 
@@ -220,6 +233,14 @@ app.MapPost("/api/import", async (HttpRequest req, ProfileStore store) =>
     try
     {
         using var doc = JsonDocument.Parse(raw);
+        if (CoreImporter.LooksLikeCoreMacrosJson(doc.RootElement))
+        {
+            var current = store.Load();
+            var macroRes = CoreImporter.ImportMacrosIntoData(raw, current);
+            if (!macroRes.Success || macroRes.Data is null)
+                return Results.BadRequest(new ApplyResultDto { Success = false, Message = macroRes.Message });
+            return Results.Ok(store.Save(macroRes.Data));
+        }
         if (CoreImporter.LooksLikeCoreProfilesJson(doc.RootElement))
         {
             var coreRes = CoreImporter.ImportFromJson(raw);
@@ -422,6 +443,37 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
         steps.Add((Protocol.BuildDksMagnetism(p, l, phys, dks), Protocol.DefaultDelayMs, $"DKS {dks.TriggerKey} enable (stage1={dks.StageOneMm:0.0}mm)"));
     }
 
+    var macroSlotsUsed = kb.Macros.Select(m => m.MacroSlot).Distinct().ToList();
+    foreach (int slot in macroSlotsUsed)
+    {
+        var def = data.Macros.FirstOrDefault(m => m.Slot == slot);
+        if (def is null || def.Events.Count == 0) continue;
+        List<byte[]> pages;
+        try
+        {
+            pages = Protocol.BuildMacroReports(def);
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Results.BadRequest(new ApplyResultDto { Success = false, Message = ex.Message });
+        }
+        for (int i = 0; i < pages.Count; i++)
+        {
+            int delay = i == pages.Count - 1 ? Protocol.DefaultDelayMs + 300 : Protocol.DefaultDelayMs;
+            steps.Add((pages[i], delay, $"Macro #{slot} ({def.Name}) Page {i + 1}/{pages.Count}"));
+        }
+    }
+
+    foreach (var mb in kb.Macros)
+    {
+        if (!Protocol.TryGetRemapPhysicalKey(layout, mb.TriggerKey, out byte phys)) continue;
+        var def = data.Macros.FirstOrDefault(m => m.Slot == mb.MacroSlot);
+        if (def is null || def.Events.Count == 0) continue;
+        string mode = string.IsNullOrEmpty(mb.Mode) ? def.Mode : mb.Mode;
+        byte[] code4 = Protocol.EncodeMacroKeyCode(mb.MacroSlot, mode);
+        steps.Add((Protocol.BuildSetKeystroke(p, l, phys, code4, 0), Protocol.DefaultDelayMs, $"Bind Macro #{mb.MacroSlot} -> {mb.TriggerKey} ({mode})"));
+    }
+
     if (steps.Count == 0)
     {
         return Results.Ok(new ApplyResultDto { Success = true, PacketsSent = 0, Message = "No custom keybindings configured on this layer." });
@@ -451,6 +503,7 @@ app.MapPost("/api/keybindings/clear", async (ClearBindingRequest req, ProfileSto
             store.Update(data =>
             {
                 data.Profiles[p].Layers[l].Keybindings.Remaps.RemoveAll(x => Protocol.IsRotaryKey(x.SourceKey));
+                data.Profiles[p].Layers[l].Keybindings.Macros.RemoveAll(x => Protocol.IsRotaryKey(x.TriggerKey));
             });
         }
         return Results.Ok(rotRes);
@@ -482,6 +535,7 @@ app.MapPost("/api/keybindings/clear", async (ClearBindingRequest req, ProfileSto
             kb.ModTaps.RemoveAll(x => x.TriggerKey == req.Key);
             kb.Toggles.RemoveAll(x => x.TriggerKey == req.Key);
             kb.Dks.RemoveAll(x => x.TriggerKey == req.Key);
+            kb.Macros.RemoveAll(x => x.TriggerKey == req.Key);
         });
     }
     return Results.Ok(res);
@@ -497,6 +551,7 @@ app.MapPost("/api/apply/performance", async (ApplyPerformanceRequest req, Profil
     }
 
     var steps = new List<(byte[], int, string)>();
+    var spec = hid.GetConnectedSpec();
 
     if (req.ApplyDebounce)
     {
@@ -505,6 +560,17 @@ app.MapPost("/api/apply/performance", async (ApplyPerformanceRequest req, Profil
     if (req.ApplyPollingRate)
     {
         steps.Add((Protocol.BuildPollingRate(p, req.PollingRateHz), Protocol.DefaultDelayMs, $"Set Polling Rate {req.PollingRateHz}Hz (0x04)"));
+    }
+    if (req.ApplySleepTimer)
+    {
+        int mins = Math.Clamp(req.SleepIdleMinutes, 1, 254);
+        steps.Add((Protocol.BuildSetSleepTimer(req.SleepEnabled, mins, spec?.Wireless ?? false), Protocol.DefaultDelayMs, req.SleepEnabled ? $"Set Sleep Timer {mins}m (0x12)" : "Disable Sleep Timer (0x12)"));
+    }
+    if (req.ApplyActuationMode)
+    {
+        int modeCode = Math.Clamp(req.ActuationModeCode, 0, 3);
+        string modeName = Protocol.ActuationModeNames.TryGetValue(modeCode, out string? n) ? n : $"Mode {modeCode}";
+        steps.Add((Protocol.BuildSetActuationMode(modeCode), Protocol.DefaultDelayMs, $"Set Actuation Mode {modeName} (0x1D)"));
     }
 
     if (steps.Count == 0)
@@ -519,6 +585,92 @@ app.MapPost("/api/apply/performance", async (ApplyPerformanceRequest req, Profil
         {
             if (req.ApplyPollingRate) data.Profiles[p].Layers[l].PollingRateHz = req.PollingRateHz;
             if (req.ApplyDebounce) data.Profiles[p].Layers[l].DebounceMs = Math.Clamp(req.DebounceMs, 0, 20);
+            if (req.ApplySleepTimer)
+            {
+                data.SleepTimer.Enabled = req.SleepEnabled;
+                data.SleepTimer.IdleMinutes = Math.Clamp(req.SleepIdleMinutes, 1, 254);
+            }
+        });
+    }
+    return Results.Ok(res);
+});
+
+app.MapPost("/api/hardware/reset", async (ResetHardwareRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
+{
+    int p = Math.Clamp(req.ProfileIndex, 0, 2);
+    int l = Math.Clamp(req.LayerIndex, 0, 2);
+    bool fullProfile = string.Equals(req.Scope, "profile", StringComparison.OrdinalIgnoreCase);
+    string layout = hid.GetConnectedLayout();
+    var data = store.Load();
+    var prof = data.Profiles[p];
+    var steps = new List<(byte[], int, string)>();
+    byte[] zero4 = [0, 0, 0, 0];
+
+    int[] targetLayers = fullProfile ? [0, 1, 2] : [l];
+    steps.Add((Protocol.BuildSetCustomActuationMode(), Protocol.DefaultDelayMs, "Set Custom Actuation Mode (0x1D)"));
+    foreach (int lIdx in targetLayers)
+    {
+        var layer = prof.Layers[lIdx];
+        steps.Add((Protocol.BuildActuationReport(p, lIdx, false, 0, 2.0, false, 0.2, 0.3, 3.7), Protocol.DefaultDelayMs, $"Reset P{p + 1}/L{lIdx + 1} Global Actuation 2.0mm"));
+
+        var keysToClear = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var r in layer.Keybindings.Remaps) keysToClear.Add(r.SourceKey);
+        foreach (var m in layer.Keybindings.ModTaps) keysToClear.Add(m.TriggerKey);
+        foreach (var t in layer.Keybindings.Toggles) keysToClear.Add(t.TriggerKey);
+        foreach (var d in layer.Keybindings.Dks) keysToClear.Add(d.TriggerKey);
+        foreach (var mb in layer.Keybindings.Macros) keysToClear.Add(mb.TriggerKey);
+        foreach (var rk in Protocol.GetRotaryKeyMap(layout).Keys) keysToClear.Add(rk);
+
+        foreach (string key in keysToClear)
+        {
+            if (!Protocol.TryGetRemapPhysicalKey(layout, key, out byte phys)) continue;
+            byte[] def4 = Protocol.GetDefaultKeyCode(key);
+            if (Protocol.IsRotaryKey(key))
+            {
+                steps.Add((Protocol.BuildSetKeystroke(p, lIdx, phys, def4, 0), Protocol.DefaultDelayMs, $"Restore P{p + 1}/L{lIdx + 1} {key}"));
+            }
+            else
+            {
+                steps.Add((Protocol.BuildSetKeystroke(p, lIdx, phys, def4, 0), Protocol.ComplexKeystrokeDelayMs, $"Restore P{p + 1}/L{lIdx + 1} {key}"));
+                steps.Add((Protocol.BuildSetKeystroke(p, lIdx, phys, zero4, 1), Protocol.ComplexKeystrokeDelayMs, $"Clear {key} slot1"));
+                steps.Add((Protocol.BuildSetKeystroke(p, lIdx, phys, zero4, 2), Protocol.ComplexKeystrokeDelayMs, $"Clear {key} slot2"));
+                steps.Add((Protocol.BuildSetKeystroke(p, lIdx, phys, zero4, 3), Protocol.ComplexKeystrokeDelayMs, $"Clear {key} slot3"));
+                steps.Add((Protocol.BuildClearHeKey(p, lIdx, phys), Protocol.DefaultDelayMs, $"Clear HE mode {key}"));
+            }
+        }
+    }
+
+    if (fullProfile)
+    {
+        if (hid.LastHardwareProfileIndex != p)
+        {
+            steps.Add((Protocol.BuildSetProfileIndex(p, l), Protocol.DefaultDelayMs, $"Activate Profile {p + 1} / Layer {l + 1}"));
+        }
+        var stockBase = new BaseLightingConfig { Effect = "NormallyOn", Multicolor = false, Color = "#E6EDF7", Brightness = 75, Speed = 50 };
+        var (mainLed, sideLed) = Protocol.BuildBaseLightingReports(stockBase);
+        steps.Add((mainLed, Protocol.DefaultDelayMs, "Reset Base Lighting (Single Color #E6EDF7 75%)"));
+        steps.Add((sideLed, Protocol.DefaultDelayMs, "Reset Side Lighting"));
+        var (cPages, mPages) = Protocol.BuildPerKeyLightingReports(new PerKeyLightingConfig { Brightness = 100, Keys = [] }, layout);
+        for (int i = 0; i < cPages.Count; i++) steps.Add((cPages[i], Protocol.PerKeyColorDelayMs, $"Clear Per-Key Colors {i + 1}/9"));
+        for (int i = 0; i < mPages.Count; i++) steps.Add((mPages[i], Protocol.PerKeyModeDelayMs, $"Clear Per-Key Modes {i + 1}/3"));
+    }
+
+    var res = await hid.ExecuteBatchAsync(fullProfile ? $"Safe Reset Profile {p + 1}" : $"Safe Reset P{p + 1}/L{l + 1}", steps, 0, ct);
+    if (res.Success)
+    {
+        store.Update(d =>
+        {
+            var dp = d.Profiles[p];
+            foreach (int lIdx in targetLayers)
+            {
+                dp.Layers[lIdx].Actuation = new ActuationConfig();
+                dp.Layers[lIdx].Keybindings = new KeybindingsConfig();
+            }
+            if (fullProfile)
+            {
+                dp.BaseLighting = new BaseLightingConfig { Effect = "NormallyOn", Multicolor = false, Color = "#E6EDF7", Brightness = 75, Speed = 50 };
+                dp.PerKeyLighting = new PerKeyLightingConfig { Brightness = 100, Keys = [] };
+            }
         });
     }
     return Results.Ok(res);

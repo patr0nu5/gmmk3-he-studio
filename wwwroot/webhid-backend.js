@@ -2,12 +2,10 @@
   const P = window.GMMK3_PROTOCOL;
   const STORAGE_KEY = "gmmk3-he-studio-profiles-v1";
 
-  const FEATURE_FILTERS = P.SUPPORTED_DEVICES.map(d => ({
-    vendorId: d.vid,
-    productId: d.pid,
-    usagePage: P.VENDOR_USAGE_PAGE,
-    usage: P.FEATURE_USAGE
-  }));
+  const FEATURE_FILTERS = [
+    { vendorId: 0x342D, usagePage: P.VENDOR_USAGE_PAGE, usage: P.FEATURE_USAGE },
+    { vendorId: 0x3794, usagePage: P.VENDOR_USAGE_PAGE, usage: P.FEATURE_USAGE }
+  ];
 
   function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -370,14 +368,17 @@
         connected: Boolean(featureDev && connectedSpec),
         webHidMode: true,
         webHidSupported: supported,
-        model: connectedSpec ? connectedSpec.name : "GMMK 3 HE Wired ANSI",
+        model: connectedSpec ? connectedSpec.name : "GMMK 3 HE",
         layout: connectedSpec ? connectedSpec.layout : "100",
+        wireless: connectedSpec ? Boolean(connectedSpec.wireless) : false,
+        connection: connectedSpec ? (connectedSpec.connection || "USB") : "USB",
         vidPid: connectedSpec ? connectedSpec.filter : null,
         hardwareProfileIndex: null,
         hardwareLayerIndex: null,
         firmwareWired: null,
         firmwareRf: null,
         firmwareLed: null,
+        battery: null,
         gloriousCoreRunning: false,
         gloriousCoreProfilesAvailable: false,
         dynamicLightingEnabled: false,
@@ -441,6 +442,7 @@
               actuationModeName: null,
               baseLighting: null,
               sideLighting: null,
+              sleepTimer: null,
               usbPollingRateHz: null,
               perKeyActuationReadable: false,
               perKeyLightingReadable: false,
@@ -475,7 +477,25 @@
               log(`Flash read 0x9D (Actuation Mode) skipped: ${ex.message}`);
             }
 
+            try {
+              await sendFeatureNoLock(P.buildGetSleepTimer());
+              await sleep(150);
+              flash.sleepTimer = P.parseSleepTimerResponse(await getFeatureNoLock(), connectedSpec?.connection);
+            } catch (ex) {
+              log(`Flash read 0x92 (Sleep Timer) skipped: ${ex.message}`);
+            }
+
             status.flashState = flash;
+          }
+
+          if (connectedSpec && connectedSpec.wireless) {
+            try {
+              await sendFeatureNoLock(P.buildGetBatteryState(connectedSpec.connection));
+              await sleep(150);
+              status.battery = P.parseBatteryStateResponse(connectedSpec.connection, await getFeatureNoLock());
+            } catch (ex) {
+              log(`Battery read skipped: ${ex.message}`);
+            }
           }
         } catch (ex) {
           status.error = ex.message || String(ex);
@@ -662,8 +682,63 @@
       return null;
     }
 
+    function looksLikeCoreMacrosJson(root) {
+      if (!root || typeof root !== "object" || !Array.isArray(root.macros)) return false;
+      if (Object.prototype.hasOwnProperty.call(root, "schemaVersion") || Object.prototype.hasOwnProperty.call(root, "profiles")) return false;
+      return true;
+    }
+
+    function normalizeCorePhysicalKey(raw) {
+      if (!raw) return null;
+      const map = { BackslashLeft: "IntlBackslash", Hashtag: "IntlHash", Return: "Enter", Menu: "ContextMenu", Custom_Fnkey: "Fn" };
+      return Object.prototype.hasOwnProperty.call(map, raw) ? map[raw] : raw;
+    }
+
+    function importCoreMacrosIntoData(root, data) {
+      const macros = [];
+      let nextSlot = 1;
+      for (const item of root.macros) {
+        if (!item || typeof item !== "object" || macros.length >= 16) continue;
+        let slot = Math.min(16, Math.max(1, Math.trunc(Number(item.value ?? nextSlot) || nextSlot)));
+        if (macros.some(m => m.slot === slot)) {
+          slot = 0;
+          for (let s = 1; s <= 16; s++) {
+            if (!macros.some(m => m.slot === s)) { slot = s; break; }
+          }
+          if (slot === 0) continue;
+        }
+        nextSlot = Math.min(16, slot + 1);
+        const name = String(item.name || `CORE Macro ${slot}`).slice(0, 32);
+        const mode = (item.mode === "Toggle" || item.mode === "RepeatWhileHolding") ? item.mode : "NoRepeat";
+        const points = [];
+        const entries = item.schedule && Array.isArray(item.schedule.entries) ? item.schedule.entries : [];
+        for (const ent of entries) {
+          if (!ent || !Array.isArray(ent.actions)) continue;
+          for (const act of ent.actions) {
+            if (!act) continue;
+            const k = normalizeCorePhysicalKey(act.inputName);
+            if (!k || k === "None" || !Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, k)) continue;
+            const start = Math.max(0, Math.trunc(Number(act.startTime ?? 0) || 0));
+            const end = Math.max(start + 10, Math.trunc(Number(act.endTime ?? (start + 20)) || (start + 20)));
+            points.push({ key: k, time: start, press: true });
+            points.push({ key: k, time: end, press: false });
+          }
+        }
+        points.sort((a, b) => a.time - b.time);
+        const events = points.map((pt, i) => ({
+          key: pt.key,
+          press: pt.press,
+          delayMs: Math.min(65535, Math.max(1, i + 1 < points.length ? (points[i + 1].time - pt.time) : 10))
+        }));
+        if (events.length === 0) continue;
+        macros.push({ slot, name, mode, repeatCount: 1, events });
+      }
+      data.macros = macros;
+      return P.sanitizeStudioData(data);
+    }
+
     function importCoreProfilesJson(root) {
-      const hasPhys = (k) => Boolean(k) && Object.prototype.hasOwnProperty.call(P.PHYSICAL_KEY_MAP_100, k);
+      const hasPhys = (k) => P.isKnownPhysicalKey(k);
       const hasHid = (k) => Boolean(k) && Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, k);
       const selected = root.profiles
         .filter(p => p && typeof p === "object")
@@ -673,6 +748,7 @@
       const normalizeCoreKey = (raw) => {
         if (!raw) return null;
         const aliases = {
+          BackslashLeft: "IntlBackslash", Hashtag: "IntlHash", Return: "Enter",
           Multimedia_Fun_0: "MediaPlayer", OpenMediaPlayer: "MediaPlayer",
           Multimedia_Fun_1: "MediaPlayPause", PlayPause: "MediaPlayPause",
           Multimedia_Fun_4: "MediaStop", Stop: "MediaStop",
@@ -738,7 +814,7 @@
           if (Array.isArray(pkLed.keyLightingRecords)) {
             for (const item of pkLed.keyLightingRecords) {
               if (!item || typeof item !== "object") continue;
-              const keyId = item.keyIdentifier;
+              const keyId = normalizeCorePhysicalKey(item.keyIdentifier);
               if (!keyId || (keyId !== "Badge" && keyId !== "Sidelight" && !hasPhys(keyId))) continue;
               dst.perKeyLighting.keys.push({
                 key: keyId,
@@ -781,9 +857,10 @@
             const perKeyArr = Array.isArray(he.perKeyAcutationStates) ? he.perKeyAcutationStates
               : (Array.isArray(he.perKeyActuationStates) ? he.perKeyActuationStates : []);
             for (const item of perKeyArr) {
-              if (!item || !hasPhys(item.keyIdentifier)) continue;
+              const keyId = item && normalizeCorePhysicalKey(item.keyIdentifier);
+              if (!keyId || !hasPhys(keyId)) continue;
               dstLayer.actuation.perKey.push({
-                key: item.keyIdentifier,
+                key: keyId,
                 pressMm: roundMm(item.actuationPressValue, 1.0),
                 rapidTrigger: Boolean(item.rapidTriggerEnabled),
                 rtPressMm: roundMm(item.rapidTriggerPressValue, 0.2),
@@ -792,7 +869,7 @@
             }
             if (Array.isArray(he.keyBindings_modTap)) {
               for (const item of he.keyBindings_modTap) {
-                const trigger = item && item.triggerKeyIdentifier;
+                const trigger = normalizeCorePhysicalKey(item && item.triggerKeyIdentifier);
                 const tap = normalizeCoreKey(extractCoreKeyId(item, "tapAction"));
                 const hold = normalizeCoreKey(extractCoreKeyId(item, "holdAction")) || trigger;
                 if (hasPhys(trigger) && hasOut(tap) && hasOut(hold)) {
@@ -807,7 +884,7 @@
             }
             if (Array.isArray(he.keyBindings_toggle)) {
               for (const item of he.keyBindings_toggle) {
-                const trigger = item && item.triggerKeyIdentifier;
+                const trigger = normalizeCorePhysicalKey(item && item.triggerKeyIdentifier);
                 const action = normalizeCoreKey(extractCoreKeyId(item, "toggleAction"));
                 if (hasPhys(trigger) && hasHid(trigger) && hasOut(action)) {
                   dstLayer.keybindings.toggles.push({
@@ -820,7 +897,7 @@
             }
             if (Array.isArray(he.keyBindings_dynamicKeystroke)) {
               for (const item of he.keyBindings_dynamicKeystroke) {
-                const trigger = item && item.triggerKeyIdentifier;
+                const trigger = normalizeCorePhysicalKey(item && item.triggerKeyIdentifier);
                 if (!hasPhys(trigger) || !item.keys || typeof item.keys !== "object") continue;
                 const readPt = (slot) => {
                   const pt = item.keys[slot];
@@ -844,7 +921,7 @@
 
           const bound = srcLayer.keybindingData && Array.isArray(srcLayer.keybindingData.boundKeys) ? srcLayer.keybindingData.boundKeys : [];
           for (const item of bound) {
-            const source = item && item.componentIdentifier;
+            const source = normalizeCorePhysicalKey(item && item.componentIdentifier);
             if (source === "RotaryEncoder") {
               const pair = mapCoreRotary(item && item.target && item.target.bindingType);
               if (pair) dstLayer.keybindings.remaps.push(pair[0], pair[1]);
@@ -862,11 +939,14 @@
     }
 
     function importProfiles(parsed) {
+      if (looksLikeCoreMacrosJson(parsed)) {
+        return saveData(importCoreMacrosIntoData(parsed, loadData()));
+      }
       if (looksLikeCoreProfilesJson(parsed)) {
         return saveData(importCoreProfilesJson(parsed));
       }
       if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0 || parsed.profiles.length > 3) {
-        throw new Error("Invalid profile JSON: expected a Studio export or Glorious CORE DeviceProfiles.json.");
+        throw new Error("Invalid profile JSON: expected a Studio export or Glorious CORE DeviceProfiles.json / Macros.json.");
       }
       return saveData(parsed);
     }
@@ -900,10 +980,15 @@
           if (flash.baseLighting) {
             data.profiles[p].baseLighting = { ...flash.baseLighting };
           }
+          if (flash.sleepTimer) {
+            data.sleepTimer = { ...flash.sleepTimer };
+          }
         });
         const parts = [`Slot P${(flash.profileIndex ?? 0) + 1}/L${(flash.layerIndex ?? 0) + 1}`];
         if (flash.actuationModeName) parts.push(`Actuation=${flash.actuationModeName}`);
         if (flash.baseLighting) parts.push(`LED=${flash.baseLighting.effect} ${flash.baseLighting.color} (${flash.baseLighting.brightness}%)`);
+        if (flash.sleepTimer) parts.push(flash.sleepTimer.enabled ? `Sleep=${flash.sleepTimer.idleMinutes}m` : "Sleep=Off");
+        if (status.battery) parts.push(`Battery=${status.battery.percent}%`);
         const summary = `Synced from onboard flash: ${parts.join(", ")}.`;
         log(summary);
         return { success: true, message: summary, status, data: updated };
@@ -1041,6 +1126,25 @@
           }
           steps.push([P.buildDksMagnetism(p, l, phys, dks), P.DEFAULT_DELAY_MS, `DKS ${dks.triggerKey} enable (stage1=${Number(dks.stageOneMm).toFixed(1)}mm)`]);
         }
+        const macroBindings = Array.isArray(kb.macros) ? kb.macros : [];
+        const usedSlots = [...new Set(macroBindings.map(m => m.macroSlot))];
+        for (const slot of usedSlots) {
+          const def = (data.macros || []).find(m => m.slot === slot);
+          if (!def || !def.events || def.events.length === 0) continue;
+          const pages = P.buildMacroReports(def);
+          for (let i = 0; i < pages.length; i++) {
+            const delay = i === pages.length - 1 ? P.DEFAULT_DELAY_MS + 300 : P.DEFAULT_DELAY_MS;
+            steps.push([pages[i], delay, `Macro #${slot} (${def.name}) Page ${i + 1}/${pages.length}`]);
+          }
+        }
+        for (const mb of macroBindings) {
+          const phys = P.getRemapPhysicalKey(layout, mb.triggerKey);
+          if (phys === null) continue;
+          const def = (data.macros || []).find(m => m.slot === mb.macroSlot);
+          if (!def || !def.events || def.events.length === 0) continue;
+          const mode = mb.mode || def.mode || "NoRepeat";
+          steps.push([P.buildSetKeystroke(p, l, phys, P.encodeMacroKeyCode(mb.macroSlot, mode), 0), P.DEFAULT_DELAY_MS, `Bind Macro #${mb.macroSlot} -> ${mb.triggerKey} (${mode})`]);
+        }
         if (steps.length === 0) {
           return { success: true, packetsSent: 0, message: "No custom keybindings configured on this layer.", logs: [] };
         }
@@ -1063,6 +1167,7 @@
           if (rotRes.success) {
             updateData(d => {
               d.profiles[p].layers[l].keybindings.remaps = d.profiles[p].layers[l].keybindings.remaps.filter(x => !P.isRotaryKey(x.sourceKey));
+              d.profiles[p].layers[l].keybindings.macros = (d.profiles[p].layers[l].keybindings.macros || []).filter(x => !P.isRotaryKey(x.triggerKey));
             });
           }
           return rotRes;
@@ -1091,6 +1196,7 @@
             kb.modTaps = kb.modTaps.filter(x => x.triggerKey !== body.key);
             kb.toggles = kb.toggles.filter(x => x.triggerKey !== body.key);
             kb.dks = kb.dks.filter(x => x.triggerKey !== body.key);
+            kb.macros = (kb.macros || []).filter(x => x.triggerKey !== body.key);
           });
         }
         return res;
@@ -1106,12 +1212,90 @@
         if (body.applyPollingRate) {
           steps.push([P.buildPollingRate(p, body.pollingRateHz), P.DEFAULT_DELAY_MS, `Set Polling Rate ${body.pollingRateHz}Hz (0x04)`]);
         }
+        if (body.applySleepTimer) {
+          const mins = Math.min(254, Math.max(1, Math.trunc(body.sleepIdleMinutes ?? 5)));
+          steps.push([P.buildSetSleepTimer(Boolean(body.sleepEnabled), mins, Boolean(connectedSpec && connectedSpec.wireless)), P.DEFAULT_DELAY_MS, body.sleepEnabled ? `Set Sleep Timer ${mins}m (0x12)` : "Disable Sleep Timer (0x12)"]);
+        }
+        if (body.applyActuationMode) {
+          const modeCode = Math.min(3, Math.max(0, Math.trunc(body.actuationModeCode ?? 3)));
+          const modeName = P.ACTUATION_MODE_NAMES[modeCode] || `Mode ${modeCode}`;
+          steps.push([P.buildSetActuationMode(modeCode), P.DEFAULT_DELAY_MS, `Set Actuation Mode ${modeName} (0x1D)`]);
+        }
         if (steps.length === 0) return { success: true, packetsSent: 0, message: "Nothing selected to apply.", logs: [] };
         const res = await executeBatch("Apply Performance", steps);
         if (res.success) {
           updateData(d => {
             if (body.applyPollingRate) d.profiles[p].layers[l].pollingRateHz = body.pollingRateHz;
             if (body.applyDebounce) d.profiles[p].layers[l].debounceMs = Math.min(20, Math.max(0, body.debounceMs));
+            if (body.applySleepTimer) {
+              d.sleepTimer = { enabled: Boolean(body.sleepEnabled), idleMinutes: Math.min(254, Math.max(1, Math.trunc(body.sleepIdleMinutes ?? 5))) };
+            }
+          });
+        }
+        return res;
+      }
+
+      if (method === "POST" && route === "/api/hardware/reset") {
+        const p = Math.min(2, Math.max(0, body.profileIndex ?? 0));
+        const l = Math.min(2, Math.max(0, body.layerIndex ?? 0));
+        const fullProfile = String(body.scope || "layer").toLowerCase() === "profile";
+        const layout = connectedSpec ? connectedSpec.layout : "100";
+        const data = loadData();
+        const prof = data.profiles[p];
+        const steps = [[P.buildSetCustomActuationMode(), P.DEFAULT_DELAY_MS, "Set Custom Actuation Mode (0x1D)"]];
+        const zero4 = new Uint8Array(4);
+        const targetLayers = fullProfile ? [0, 1, 2] : [l];
+        for (const lIdx of targetLayers) {
+          const layer = prof.layers[lIdx];
+          steps.push([P.buildActuationReport(p, lIdx, false, 0, 2.0, false, 0.2, 0.3, 3.7), P.DEFAULT_DELAY_MS, `Reset P${p + 1}/L${lIdx + 1} Global Actuation 2.0mm`]);
+          const keysToClear = new Set([
+            ...layer.keybindings.remaps.map(x => x.sourceKey),
+            ...layer.keybindings.modTaps.map(x => x.triggerKey),
+            ...layer.keybindings.toggles.map(x => x.triggerKey),
+            ...layer.keybindings.dks.map(x => x.triggerKey),
+            ...(layer.keybindings.macros || []).map(x => x.triggerKey),
+            ...Object.keys(P.getRotaryKeyMap(layout))
+          ]);
+          for (const key of keysToClear) {
+            const phys = P.getRemapPhysicalKey(layout, key);
+            if (phys === null) continue;
+            const def4 = P.getDefaultKeyCode(key);
+            if (P.isRotaryKey(key)) {
+              steps.push([P.buildSetKeystroke(p, lIdx, phys, def4, 0), P.DEFAULT_DELAY_MS, `Restore P${p + 1}/L${lIdx + 1} ${key}`]);
+            } else {
+              steps.push([P.buildSetKeystroke(p, lIdx, phys, def4, 0), P.COMPLEX_KEYSTROKE_DELAY_MS, `Restore P${p + 1}/L${lIdx + 1} ${key}`]);
+              steps.push([P.buildSetKeystroke(p, lIdx, phys, zero4, 1), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${key} slot1`]);
+              steps.push([P.buildSetKeystroke(p, lIdx, phys, zero4, 2), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${key} slot2`]);
+              steps.push([P.buildSetKeystroke(p, lIdx, phys, zero4, 3), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${key} slot3`]);
+              steps.push([P.buildClearHeKey(p, lIdx, phys), P.DEFAULT_DELAY_MS, `Clear HE mode ${key}`]);
+            }
+          }
+        }
+        if (fullProfile) {
+          if (lastHwProfile !== p) {
+            steps.push([P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]);
+          }
+          const stockBase = { effect: "NormallyOn", multicolor: false, color: "#E6EDF7", brightness: 75, speed: 50 };
+          const { mainLed, sideLed } = P.buildBaseLightingReports(stockBase);
+          steps.push([mainLed, P.DEFAULT_DELAY_MS, "Reset Base Lighting (Single Color #E6EDF7 75%)"]);
+          steps.push([sideLed, P.DEFAULT_DELAY_MS, "Reset Side Lighting"]);
+          const { colorPages, modePages } = P.buildPerKeyLightingReports({ brightness: 100, keys: [] }, layout);
+          for (let i = 0; i < colorPages.length; i++) steps.push([colorPages[i], P.PER_KEY_COLOR_DELAY_MS, `Clear Per-Key Colors ${i + 1}/9`]);
+          for (let i = 0; i < modePages.length; i++) steps.push([modePages[i], P.PER_KEY_MODE_DELAY_MS, `Clear Per-Key Modes ${i + 1}/3`]);
+        }
+        const res = await executeBatch(fullProfile ? `Safe Reset Profile ${p + 1}` : `Safe Reset P${p + 1}/L${l + 1}`, steps);
+        if (res.success) {
+          if (fullProfile) lastHwProfile = p;
+          updateData(d => {
+            const dp = d.profiles[p];
+            for (const lIdx of targetLayers) {
+              dp.layers[lIdx].actuation = { deadzoneMm: 3.7, global: { pressMm: 2.0, rapidTrigger: false, rtPressMm: 0.2, rtReleaseMm: 0.3 }, perKey: [] };
+              dp.layers[lIdx].keybindings = { remaps: [], modTaps: [], toggles: [], dks: [], macros: [] };
+            }
+            if (fullProfile) {
+              dp.baseLighting = { effect: "NormallyOn", multicolor: false, color: "#E6EDF7", brightness: 75, speed: 50 };
+              dp.perKeyLighting = { brightness: 100, keys: [] };
+            }
           });
         }
         return res;

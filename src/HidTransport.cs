@@ -56,10 +56,15 @@ public sealed class HidTransport : IDisposable
     public bool VisualizationActive => _vizActive;
     public int? LastHardwareProfileIndex => _lastHwProfile;
 
-    public string GetConnectedLayout()
+    public SupportedDeviceSpec? GetConnectedSpec()
     {
         var (_, _, spec) = FindInterface(VendorUsagePage, FeatureUsage);
-        return spec?.Layout ?? "100";
+        return spec;
+    }
+
+    public string GetConnectedLayout()
+    {
+        return GetConnectedSpec()?.Layout ?? "100";
     }
 
     public HardwareProbeResultDto ProbeGloriousDevices()
@@ -445,6 +450,8 @@ public sealed class HidTransport : IDisposable
             Connected = featPath is not null,
             Model = spec?.Name ?? "GMMK 3 HE Wired ANSI",
             Layout = spec?.Layout ?? "100",
+            Wireless = spec?.Wireless ?? false,
+            Connection = spec?.Connection ?? "USB",
             VidPid = spec?.Filter,
             FeaturePath = featPath,
             InputPath = inPath,
@@ -460,7 +467,7 @@ public sealed class HidTransport : IDisposable
         if (featPath is null)
         {
             _lastHwProfile = null;
-            status.Error = "No supported GMMK 3 HE / PRO HE Wired ANSI (100%, 75%, or 65%) keyboard detected on USB.";
+            status.Error = "No supported GMMK 3 HE / PRO HE (100%, 75%, or 65% ANSI/ISO, Wired or 2.4 GHz) keyboard detected.";
             return status;
         }
 
@@ -562,7 +569,32 @@ public sealed class HidTransport : IDisposable
                     _bus.Log($"Flash read 0x9D (Actuation Mode) skipped: {ex.Message}");
                 }
 
+                try
+                {
+                    SendFeatureNoLock(handle, Protocol.BuildGetSleepTimer());
+                    await Task.Delay(150, ct);
+                    flash.SleepTimer = Protocol.ParseSleepTimerResponse(GetFeatureNoLock(handle), spec?.Connection);
+                }
+                catch (Exception ex)
+                {
+                    _bus.Log($"Flash read 0x92 (Sleep Timer) skipped: {ex.Message}");
+                }
+
                 status.FlashState = flash;
+            }
+
+            if (spec is { Wireless: true })
+            {
+                try
+                {
+                    SendFeatureNoLock(handle, Protocol.BuildGetBatteryState(spec.Connection));
+                    await Task.Delay(150, ct);
+                    status.Battery = Protocol.ParseBatteryStateResponse(spec.Connection, GetFeatureNoLock(handle));
+                }
+                catch (Exception ex)
+                {
+                    _bus.Log($"Battery read skipped: {ex.Message}");
+                }
             }
         }
         catch (Exception ex)

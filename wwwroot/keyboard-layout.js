@@ -277,8 +277,41 @@ window.GMMK3_LAYOUTS = (() => {
     { id: "ArrowRight", label: "Right", x: 15.25, y: 4, w: 1, h: 1, groups: ["All", "Arrows"] }
   ];
 
+  function toIsoLayout(ansiKeys) {
+    const out = [];
+    const bs = ansiKeys.find(k => k.id === "Backslash");
+    const ent = ansiKeys.find(k => k.id === "Enter");
+    const lsh = ansiKeys.find(k => k.id === "ShiftLeft");
+    const qwertyY = bs ? bs.y : 2.3;
+    const homeY = ent ? ent.y : 3.3;
+    const shiftY = lsh ? lsh.y : 4.3;
+
+    for (const k of ansiKeys) {
+      if (k.id === "Backslash") continue;
+      if (k.id === "Enter") {
+        out.push({ id: "IntlHash", label: "#", x: 12.75, y: homeY, w: 1, h: 1, groups: ["All"] });
+        out.push({ id: "Enter", label: "Enter", x: 13.75, y: qwertyY, w: 1.25, h: 2, groups: ["All", "Modifiers"] });
+        continue;
+      }
+      if (k.id === "ShiftLeft") {
+        out.push({ ...k, w: 1.25 });
+        out.push({ id: "IntlBackslash", label: "\\", x: 1.25, y: shiftY, w: 1, h: 1, groups: ["All"] });
+        continue;
+      }
+      out.push({ ...k });
+    }
+    return out;
+  }
+
+  const keys100Iso = toIsoLayout(keys100);
+  const keys75Iso = toIsoLayout(keys75);
+  const keys65Iso = toIsoLayout(keys65);
+
   const assignableKeys = keys100.filter(k => !k.decor && k.id !== "Fn").map(k => ({ id: k.id, label: `${k.label} (${k.id})` }));
   assignableKeys.push(
+    { id: "IntlBackslash", label: "\\ | (ISO Left)" },
+    { id: "IntlHash", label: "# ~ (ISO Hash)" },
+    { id: "MetaRight", label: "Right Win / Cmd (MetaRight)" },
     { id: "None", label: "Disabled (Off)" },
     { id: "MediaPlayPause", label: "Media: Play / Pause" },
     { id: "MediaStop", label: "Media: Stop" },
@@ -326,14 +359,18 @@ window.GMMK3_LAYOUTS = (() => {
     { id: "MetaLeft", label: "Left Win" },
     { id: "ControlRight", label: "Right Ctrl" },
     { id: "ShiftRight", label: "Right Shift" },
-    { id: "AltRight", label: "Right Alt" }
+    { id: "AltRight", label: "Right Alt" },
+    { id: "MetaRight", label: "Right Win" }
   ];
 
   return {
     boards: {
       "100": { id: "100", label: "100% ANSI", widthU: 23.0, heightU: 6.45, keys: keys100 },
       "75": { id: "75", label: "75% ANSI", widthU: 16.5, heightU: 6.45, keys: keys75 },
-      "65": { id: "65", label: "65% ANSI", widthU: 16.5, heightU: 5.15, keys: keys65 }
+      "65": { id: "65", label: "65% ANSI", widthU: 16.5, heightU: 5.15, keys: keys65 },
+      "100-iso": { id: "100-iso", label: "100% ISO", widthU: 23.0, heightU: 6.45, keys: keys100Iso },
+      "75-iso": { id: "75-iso", label: "75% ISO", widthU: 16.5, heightU: 6.45, keys: keys75Iso },
+      "65-iso": { id: "65-iso", label: "65% ISO", widthU: 16.5, heightU: 5.15, keys: keys65Iso }
     },
     assignableKeys,
     nonModifiableOutputKeys,

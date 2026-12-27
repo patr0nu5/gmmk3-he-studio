@@ -157,6 +157,12 @@ public sealed class ProfileStore
     private static void EnsureStructure(StudioData data)
     {
         data.ActiveProfileIndex = Math.Clamp(data.ActiveProfileIndex, 0, 2);
+        data.SleepTimer ??= new SleepTimerConfig();
+        data.Macros = (data.Macros ?? []).Where(m => m is not null).ToList();
+        foreach (var m in data.Macros)
+        {
+            m.Events = (m.Events ?? []).Where(e => e is not null).ToList();
+        }
         data.Profiles = (data.Profiles ?? []).Where(p => p is not null).Take(3).ToList();
         while (data.Profiles.Count < 3)
         {
@@ -187,6 +193,7 @@ public sealed class ProfileStore
                 prof.Layers[l].Keybindings.ModTaps = (prof.Layers[l].Keybindings.ModTaps ?? []).Where(x => x is not null).ToList();
                 prof.Layers[l].Keybindings.Toggles = (prof.Layers[l].Keybindings.Toggles ?? []).Where(x => x is not null).ToList();
                 prof.Layers[l].Keybindings.Dks = (prof.Layers[l].Keybindings.Dks ?? []).Where(x => x is not null).ToList();
+                prof.Layers[l].Keybindings.Macros = (prof.Layers[l].Keybindings.Macros ?? []).Where(x => x is not null).ToList();
             }
         }
     }

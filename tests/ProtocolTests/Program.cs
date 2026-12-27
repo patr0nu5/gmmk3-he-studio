@@ -543,6 +543,136 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq("EncoderUp", rotImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].SourceKey, "CORE Zoom -> EncoderUp");
     AssertEq("Equal", rotImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Zoom CW -> Equal");
     AssertEq("ControlLeft", rotImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].Modifier1, "CORE Zoom CW -> LCtrl");
+
+    AssertEq(66, Protocol.SupportedDevices.Count, "66 supported VID:PID entries across all 18 models");
+    var wireless100 = Protocol.SupportedDevices.FirstOrDefault(d => d.Vid == 0x342D && d.Pid == 0xE3E2);
+    AssertEq(true, wireless100 is not null && wireless100.Wireless && wireless100.Connection == "Receiver" && wireless100.Layout == "100", "100% Wireless ANSI Receiver mapped");
+    var iso75 = Protocol.SupportedDevices.FirstOrDefault(d => d.Vid == 0x342D && d.Pid == 0xE3F3);
+    AssertEq(true, iso75 is not null && !iso75.Wireless && iso75.Layout == "75-iso", "75% Wired ISO mapped");
+
+    var isoMap100 = Protocol.GetPhysicalKeyMap("100-iso");
+    AssertEq(false, isoMap100.ContainsKey("Backslash"), "ISO 100 omits ANSI Backslash");
+    AssertEq((byte)10, isoMap100["IntlBackslash"], "ISO 100 IntlBackslash=10");
+    AssertEq((byte)81, isoMap100["IntlHash"], "ISO 100 IntlHash=81");
+    AssertEq((byte)80, isoMap100["Enter"], "ISO 100 Enter=80");
+    AssertEq(84, Protocol.GetBadgeLedIndex("75-iso"), "ISO 75 Badge LED=84");
+    AssertEq(86, Protocol.GetBadgeLedIndex("65-iso"), "ISO 65 Badge LED=86");
+
+    byte[] sleepGet = Protocol.BuildGetSleepTimer();
+    AssertEq((byte)146, sleepGet[1], "GetSleepTimer cmd=0x92");
+    AssertEq((byte)(255 - 146), sleepGet[8], "GetSleepTimer checksum");
+
+    byte[] sleepSetWired = Protocol.BuildSetSleepTimer(true, 10, false);
+    AssertEq((byte)18, sleepSetWired[1], "SetSleepTimer cmd=0x12");
+    AssertEq((byte)(255 - 18), sleepSetWired[8], "SetSleepTimer checksum");
+    AssertEq(600, sleepSetWired[17] | (sleepSetWired[18] << 8), "SetSleepTimer USB 10m=600s");
+    AssertEq(65535, sleepSetWired[19] | (sleepSetWired[20] << 8), "SetSleepTimer USB deepSleep=65535");
+    AssertEq(0, sleepSetWired[9] | (sleepSetWired[10] << 8), "SetSleepTimer wired leaves BT slot 0");
+
+    byte[] sleepSetWireless = Protocol.BuildSetSleepTimer(true, 5, true);
+    AssertEq(300, sleepSetWireless[9] | (sleepSetWireless[10] << 8), "SetSleepTimer wireless BT 5m=300s");
+    AssertEq(300, sleepSetWireless[11] | (sleepSetWireless[12] << 8), "SetSleepTimer wireless 2.4G 5m=300s");
+    AssertEq(300, sleepSetWireless[17] | (sleepSetWireless[18] << 8), "SetSleepTimer wireless USB 5m=300s");
+
+    byte[] sleepRespUsb = new byte[65];
+    sleepRespUsb[0] = 0; sleepRespUsb[1] = 146; sleepRespUsb[10] = 0x58; sleepRespUsb[11] = 0x02;
+    var parsedSleepUsb = Protocol.ParseSleepTimerResponse(sleepRespUsb, "USB");
+    AssertEq(true, parsedSleepUsb is not null && parsedSleepUsb.Enabled && parsedSleepUsb.IdleMinutes == 10, "ParseSleepTimer USB 600s -> 10m");
+    byte[] sleepRespOff = new byte[64];
+    sleepRespOff[0] = 146; sleepRespOff[3] = 0; sleepRespOff[4] = 0;
+    var parsedSleepOff = Protocol.ParseSleepTimerResponse(sleepRespOff, "Receiver");
+    AssertEq(true, parsedSleepOff is not null && !parsedSleepOff.Enabled, "ParseSleepTimer Receiver 0s -> disabled");
+
+    byte[] batUsbReq = Protocol.BuildGetBatteryState("USB");
+    AssertEq((byte)131, batUsbReq[1], "Battery USB cmd=0x83");
+    AssertEq((byte)(255 - 131), batUsbReq[8], "Battery USB checksum");
+    byte[] batRecReq = Protocol.BuildGetBatteryState("Receiver");
+    AssertEq((byte)247, batRecReq[1], "Battery Receiver cmd=0xF7");
+    var batUsbRes = Protocol.ParseBatteryStateResponse("USB", [0, 131, 84, 1]);
+    AssertEq(true, batUsbRes is not null && batUsbRes.Percent == 84 && batUsbRes.State == "charging", "ParseBattery USB 84% charging");
+    var batRecRes = Protocol.ParseBatteryStateResponse("Receiver", [247, 63, 0, 0]);
+    AssertEq(true, batRecRes is not null && batRecRes.Percent == 63 && batRecRes.State == "discharging", "ParseBattery Receiver 63%");
+    AssertEq((BatteryStatusDto?)null, Protocol.ParseBatteryStateResponse("Receiver", [0, 0, 0, 0]), "ParseBattery Receiver rejects non-0xF7 report");
+
+    byte[] actModeGame = Protocol.BuildSetActuationMode(2);
+    AssertEq((byte)29, actModeGame[1], "SetActuationMode cmd=0x1D");
+    AssertEq((byte)2, actModeGame[2], "SetActuationMode Game=2");
+
+    byte[] macCode = Protocol.EncodeMacroKeyCode(3, "Toggle");
+    AssertEq((byte)9, macCode[0], "Macro keycode b0=9");
+    AssertEq((byte)1, macCode[1], "Macro keycode Toggle=1");
+    AssertEq((byte)3, macCode[2], "Macro keycode slot=3");
+    var sampleMacro = new MacroDefinition
+    {
+        Slot = 2,
+        Name = "GG",
+        Mode = "NoRepeat",
+        RepeatCount = 1,
+        Events =
+        [
+            new MacroEvent { Key = "KeyG", Press = true, DelayMs = 25 },
+            new MacroEvent { Key = "KeyG", Press = false, DelayMs = 300 }
+        ]
+    };
+    var macPages = Protocol.BuildMacroReports(sampleMacro);
+    AssertEq(1, macPages.Count, "Short macro fits in 1 page");
+    AssertEq((byte)22, macPages[0][1], "Macro page cmd=0x16");
+    AssertEq((byte)2, macPages[0][2], "Macro page slot=2");
+    AssertEq((byte)0, macPages[0][3], "Macro page index=0");
+    AssertEq((byte)56, macPages[0][4], "Macro page size=56");
+    AssertEq((byte)1, macPages[0][5], "Macro page isLast=1");
+    AssertEq((byte)1, macPages[0][9], "Macro header repeatCount=1");
+    AssertEq((byte)10, macPages[0][11], "Macro ev0 KeyG=10");
+    AssertEq((byte)(128 | 25), macPages[0][12], "Macro ev0 press+25ms");
+    AssertEq((byte)10, macPages[0][13], "Macro ev1 KeyG=10");
+    AssertEq((byte)0, macPages[0][14], "Macro ev1 release extended delay flag=0");
+    AssertEq((byte)(300 & 0xFF), macPages[0][15], "Macro ev1 delay lo");
+    AssertEq((byte)((300 >> 8) & 0xFF), macPages[0][16], "Macro ev1 delay hi");
+    AssertEq((byte)0, macPages[0][17], "Macro terminator b0=0");
+    AssertEq((byte)0, macPages[0][18], "Macro terminator b1=0");
+
+    string coreMacrosJson = """
+    {
+      "macros": [{
+        "id": "m-1",
+        "value": 1,
+        "name": "TestMacro",
+        "mode": "RepeatWhileHolding",
+        "schedule": {
+          "entries": [{
+            "actions": [
+              { "inputName": "KeyA", "startTime": 0, "endTime": 40 }
+            ]
+          }]
+        }
+      }]
+    }
+    """;
+    string isoAndMacroProfiles = """
+    {
+      "profiles": [{
+        "order": 0,
+        "layers": {
+          "0": {
+            "keybindingData": {
+              "boundKeys": [
+                { "componentIdentifier": "BackslashLeft", "target": { "keyIdentifier": "Hashtag" } },
+                { "componentIdentifier": "F1", "target": { "bindingType": "Macro", "macroId": "m-1" } }
+              ]
+            }
+          }
+        }
+      }]
+    }
+    """;
+    var isoMacImp = CoreImporter.ImportFromJson(isoAndMacroProfiles, null, coreMacrosJson);
+    AssertEq(true, isoMacImp.Success, "CORE ISO + Macro import succeeds");
+    AssertEq(1, isoMacImp.Data?.Macros.Count, "CORE macro imported");
+    AssertEq("TestMacro", isoMacImp.Data?.Macros[0].Name, "CORE macro name");
+    AssertEq("IntlBackslash", isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].SourceKey, "CORE BackslashLeft -> IntlBackslash");
+    AssertEq("IntlHash", isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Hashtag -> IntlHash");
+    AssertEq("F1", isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Macros[0].TriggerKey, "CORE Macro binding linked to F1");
+    AssertEq(1, isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Macros[0].MacroSlot, "CORE Macro binding slot=1");
 }
 
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");

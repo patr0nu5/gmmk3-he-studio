@@ -4,24 +4,74 @@
   if (root) root.GMMK3_PROTOCOL = api;
 })(typeof window !== "undefined" ? window : globalThis, () => {
   const SUPPORTED_DEVICES = [
-    { vid: 0x342D, pid: 0xE3DF, name: "GMMK 3 HE 100 Wired ANSI", layout: "100" },
-    { vid: 0x3794, pid: 0xB31B, name: "GMMK 3 HE 100 Wired ANSI (Rev 2)", layout: "100" },
-    { vid: 0x3794, pid: 0xB308, name: "GMMK 3 HE 100 Wired ANSI (Rev 3)", layout: "100" },
-    { vid: 0x342D, pid: 0xE3DC, name: "GMMK 3 PRO HE 100 Wired ANSI", layout: "100" },
-    { vid: 0x3794, pid: 0xB312, name: "GMMK 3 PRO HE 100 Wired ANSI (Rev 2)", layout: "100" },
-    { vid: 0x3794, pid: 0xB302, name: "GMMK 3 PRO HE 100 Wired ANSI (Rev 3)", layout: "100" },
-    { vid: 0x342D, pid: 0xE3DE, name: "GMMK 3 HE 75 Wired ANSI", layout: "75" },
-    { vid: 0x3794, pid: 0xB31A, name: "GMMK 3 HE 75 Wired ANSI (Rev 2)", layout: "75" },
-    { vid: 0x3794, pid: 0xB307, name: "GMMK 3 HE 75 Wired ANSI (Rev 3)", layout: "75" },
-    { vid: 0x342D, pid: 0xE3DB, name: "GMMK 3 PRO HE 75 Wired ANSI", layout: "75" },
-    { vid: 0x3794, pid: 0xB311, name: "GMMK 3 PRO HE 75 Wired ANSI (Rev 2)", layout: "75" },
-    { vid: 0x3794, pid: 0xB301, name: "GMMK 3 PRO HE 75 Wired ANSI (Rev 3)", layout: "75" },
-    { vid: 0x342D, pid: 0xE3DD, name: "GMMK 3 HE 65 Wired ANSI", layout: "65" },
-    { vid: 0x3794, pid: 0xB319, name: "GMMK 3 HE 65 Wired ANSI (Rev 2)", layout: "65" },
-    { vid: 0x3794, pid: 0xB306, name: "GMMK 3 HE 65 Wired ANSI (Rev 3)", layout: "65" },
-    { vid: 0x342D, pid: 0xE3DA, name: "GMMK 3 PRO HE 65 Wired ANSI", layout: "65" },
-    { vid: 0x3794, pid: 0xB310, name: "GMMK 3 PRO HE 65 Wired ANSI (Rev 2)", layout: "65" },
-    { vid: 0x3794, pid: 0xB300, name: "GMMK 3 PRO HE 65 Wired ANSI (Rev 3)", layout: "65" }
+    { vid: 0x342D, pid: 0xE3DF, name: "GMMK 3 HE 100 Wired ANSI", layout: "100", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB31B, name: "GMMK 3 HE 100 Wired ANSI (Rev 2)", layout: "100", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB308, name: "GMMK 3 HE 100 Wired ANSI (Rev 3)", layout: "100", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3DC, name: "GMMK 3 PRO HE 100 Wired ANSI", layout: "100", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB312, name: "GMMK 3 PRO HE 100 Wired ANSI (Rev 2)", layout: "100", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB302, name: "GMMK 3 PRO HE 100 Wired ANSI (Rev 3)", layout: "100", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F4, name: "GMMK 3 HE 100 Wired ISO", layout: "100-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB33B, name: "GMMK 3 HE 100 Wired ISO (Rev 2)", layout: "100-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB328, name: "GMMK 3 HE 100 Wired ISO (Rev 3)", layout: "100-iso", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F1, name: "GMMK 3 PRO HE 100 Wired ISO", layout: "100-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB332, name: "GMMK 3 PRO HE 100 Wired ISO (Rev 2)", layout: "100-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB322, name: "GMMK 3 PRO HE 100 Wired ISO (Rev 3)", layout: "100-iso", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3D9, name: "GMMK 3 PRO HE 100 Wireless ANSI", layout: "100", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB317, name: "GMMK 3 PRO HE 100 Wireless ANSI (Rev 2)", layout: "100", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB305, name: "GMMK 3 PRO HE 100 Wireless ANSI (Rev 3)", layout: "100", wireless: true, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3E2, name: "GMMK 3 PRO HE 100 Wireless ANSI (2.4 GHz)", layout: "100", wireless: true, connection: "Receiver" },
+    { vid: 0x3794, pid: 0xB318, name: "GMMK 3 PRO HE 100 Wireless ANSI (2.4 GHz Rev 2)", layout: "100", wireless: true, connection: "Receiver" },
+    { vid: 0x342D, pid: 0xE3EE, name: "GMMK 3 PRO HE 100 Wireless ISO", layout: "100-iso", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB337, name: "GMMK 3 PRO HE 100 Wireless ISO (Rev 2)", layout: "100-iso", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB325, name: "GMMK 3 PRO HE 100 Wireless ISO (Rev 3)", layout: "100-iso", wireless: true, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F7, name: "GMMK 3 PRO HE 100 Wireless ISO (2.4 GHz)", layout: "100-iso", wireless: true, connection: "Receiver" },
+    { vid: 0x3794, pid: 0xB338, name: "GMMK 3 PRO HE 100 Wireless ISO (2.4 GHz Rev 2)", layout: "100-iso", wireless: true, connection: "Receiver" },
+
+    { vid: 0x342D, pid: 0xE3DE, name: "GMMK 3 HE 75 Wired ANSI", layout: "75", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB31A, name: "GMMK 3 HE 75 Wired ANSI (Rev 2)", layout: "75", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB307, name: "GMMK 3 HE 75 Wired ANSI (Rev 3)", layout: "75", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3DB, name: "GMMK 3 PRO HE 75 Wired ANSI", layout: "75", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB311, name: "GMMK 3 PRO HE 75 Wired ANSI (Rev 2)", layout: "75", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB301, name: "GMMK 3 PRO HE 75 Wired ANSI (Rev 3)", layout: "75", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F3, name: "GMMK 3 HE 75 Wired ISO", layout: "75-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB33A, name: "GMMK 3 HE 75 Wired ISO (Rev 2)", layout: "75-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB327, name: "GMMK 3 HE 75 Wired ISO (Rev 3)", layout: "75-iso", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F0, name: "GMMK 3 PRO HE 75 Wired ISO", layout: "75-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB331, name: "GMMK 3 PRO HE 75 Wired ISO (Rev 2)", layout: "75-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB321, name: "GMMK 3 PRO HE 75 Wired ISO (Rev 3)", layout: "75-iso", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3D8, name: "GMMK 3 PRO HE 75 Wireless ANSI", layout: "75", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB315, name: "GMMK 3 PRO HE 75 Wireless ANSI (Rev 2)", layout: "75", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB304, name: "GMMK 3 PRO HE 75 Wireless ANSI (Rev 3)", layout: "75", wireless: true, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3E1, name: "GMMK 3 PRO HE 75 Wireless ANSI (2.4 GHz)", layout: "75", wireless: true, connection: "Receiver" },
+    { vid: 0x3794, pid: 0xB316, name: "GMMK 3 PRO HE 75 Wireless ANSI (2.4 GHz Rev 2)", layout: "75", wireless: true, connection: "Receiver" },
+    { vid: 0x342D, pid: 0xE3ED, name: "GMMK 3 PRO HE 75 Wireless ISO", layout: "75-iso", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB335, name: "GMMK 3 PRO HE 75 Wireless ISO (Rev 2)", layout: "75-iso", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB324, name: "GMMK 3 PRO HE 75 Wireless ISO (Rev 3)", layout: "75-iso", wireless: true, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F6, name: "GMMK 3 PRO HE 75 Wireless ISO (2.4 GHz)", layout: "75-iso", wireless: true, connection: "Receiver" },
+    { vid: 0x3794, pid: 0xB336, name: "GMMK 3 PRO HE 75 Wireless ISO (2.4 GHz Rev 2)", layout: "75-iso", wireless: true, connection: "Receiver" },
+
+    { vid: 0x342D, pid: 0xE3DD, name: "GMMK 3 HE 65 Wired ANSI", layout: "65", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB319, name: "GMMK 3 HE 65 Wired ANSI (Rev 2)", layout: "65", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB306, name: "GMMK 3 HE 65 Wired ANSI (Rev 3)", layout: "65", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3DA, name: "GMMK 3 PRO HE 65 Wired ANSI", layout: "65", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB310, name: "GMMK 3 PRO HE 65 Wired ANSI (Rev 2)", layout: "65", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB300, name: "GMMK 3 PRO HE 65 Wired ANSI (Rev 3)", layout: "65", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F2, name: "GMMK 3 HE 65 Wired ISO", layout: "65-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB339, name: "GMMK 3 HE 65 Wired ISO (Rev 2)", layout: "65-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB326, name: "GMMK 3 HE 65 Wired ISO (Rev 3)", layout: "65-iso", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3EF, name: "GMMK 3 PRO HE 65 Wired ISO", layout: "65-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB330, name: "GMMK 3 PRO HE 65 Wired ISO (Rev 2)", layout: "65-iso", wireless: false, connection: "USB" },
+    { vid: 0x3794, pid: 0xB320, name: "GMMK 3 PRO HE 65 Wired ISO (Rev 3)", layout: "65-iso", wireless: false, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3D7, name: "GMMK 3 PRO HE 65 Wireless ANSI", layout: "65", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB313, name: "GMMK 3 PRO HE 65 Wireless ANSI (Rev 2)", layout: "65", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB303, name: "GMMK 3 PRO HE 65 Wireless ANSI (Rev 3)", layout: "65", wireless: true, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3E0, name: "GMMK 3 PRO HE 65 Wireless ANSI (2.4 GHz)", layout: "65", wireless: true, connection: "Receiver" },
+    { vid: 0x3794, pid: 0xB314, name: "GMMK 3 PRO HE 65 Wireless ANSI (2.4 GHz Rev 2)", layout: "65", wireless: true, connection: "Receiver" },
+    { vid: 0x342D, pid: 0xE3EC, name: "GMMK 3 PRO HE 65 Wireless ISO", layout: "65-iso", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB333, name: "GMMK 3 PRO HE 65 Wireless ISO (Rev 2)", layout: "65-iso", wireless: true, connection: "USB" },
+    { vid: 0x3794, pid: 0xB323, name: "GMMK 3 PRO HE 65 Wireless ISO (Rev 3)", layout: "65-iso", wireless: true, connection: "USB" },
+    { vid: 0x342D, pid: 0xE3F5, name: "GMMK 3 PRO HE 65 Wireless ISO (2.4 GHz)", layout: "65-iso", wireless: true, connection: "Receiver" },
+    { vid: 0x3794, pid: 0xB334, name: "GMMK 3 PRO HE 65 Wireless ISO (2.4 GHz Rev 2)", layout: "65-iso", wireless: true, connection: "Receiver" }
   ].map(d => ({
     ...d,
     filter: `VID_${d.vid.toString(16).toUpperCase().padStart(4, "0")}&PID_${d.pid.toString(16).toUpperCase().padStart(4, "0")}`
@@ -106,6 +156,27 @@
     PageUp: 87, PageDown: 88, ArrowRight: 89
   };
 
+  function buildIsoMap(base) {
+    const out = { ...base };
+    delete out.Backslash;
+    out.IntlBackslash = 10;
+    out.IntlHash = 81;
+    out.Enter = 80;
+    return out;
+  }
+
+  const PHYSICAL_KEY_MAP_100_ISO = buildIsoMap(PHYSICAL_KEY_MAP_100);
+  const PHYSICAL_KEY_MAP_75_ISO = buildIsoMap(PHYSICAL_KEY_MAP_75);
+  const PHYSICAL_KEY_MAP_65_ISO = buildIsoMap(PHYSICAL_KEY_MAP_65);
+
+  function isKnownPhysicalKey(key) {
+    return typeof key === "string" && key.length > 0 && (
+      Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, key) ||
+      key === "IntlBackslash" ||
+      key === "IntlHash"
+    );
+  }
+
   const HID_KEY_CODE_MAP = {
     KeyA: 4, KeyB: 5, KeyC: 6, KeyD: 7, KeyE: 8, KeyF: 9, KeyG: 10,
     KeyH: 11, KeyI: 12, KeyJ: 13, KeyK: 14, KeyL: 15, KeyM: 16, KeyN: 17,
@@ -115,6 +186,7 @@
     Digit6: 35, Digit7: 36, Digit8: 37, Digit9: 38, Digit0: 39,
     Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44,
     Minus: 45, Equal: 46, BracketLeft: 47, BracketRight: 48, Backslash: 49,
+    IntlHash: 50, IntlBackslash: 100,
     Semicolon: 51, Quote: 52, Backquote: 53, Comma: 54, Period: 55, Slash: 56,
     CapsLock: 57,
     F1: 58, F2: 59, F3: 60, F4: 61, F5: 62, F6: 63,
@@ -127,7 +199,7 @@
     Numpad1: 89, Numpad2: 90, Numpad3: 91, Numpad4: 92, Numpad5: 93,
     Numpad6: 94, Numpad7: 95, Numpad8: 96, Numpad9: 97, Numpad0: 98, NumpadDecimal: 99,
     ControlLeft: 224, ShiftLeft: 225, AltLeft: 226, MetaLeft: 227,
-    ControlRight: 228, ShiftRight: 229, AltRight: 230, ContextMenu: 101,
+    ControlRight: 228, ShiftRight: 229, AltRight: 230, MetaRight: 231, ContextMenu: 101,
     MouseLeft: 240, MouseRight: 241, MouseMiddle: 242, MouseForward: 243, MouseBack: 244,
     None: 0
   };
@@ -159,7 +231,7 @@
   const ROTARY_KEY_MAP_COMPACT = { EncoderUp: 59, EncoderDown: 65, EncoderClick: 84 };
 
   function getRotaryKeyMap(layout) {
-    if (layout === "75" || layout === "65") return ROTARY_KEY_MAP_COMPACT;
+    if (layout === "75" || layout === "75-iso" || layout === "65" || layout === "65-iso") return ROTARY_KEY_MAP_COMPACT;
     return ROTARY_KEY_MAP_100;
   }
 
@@ -269,14 +341,17 @@
   }
 
   function getPhysicalKeyMap(layout) {
+    if (layout === "100-iso") return PHYSICAL_KEY_MAP_100_ISO;
     if (layout === "75") return PHYSICAL_KEY_MAP_75;
+    if (layout === "75-iso") return PHYSICAL_KEY_MAP_75_ISO;
     if (layout === "65") return PHYSICAL_KEY_MAP_65;
+    if (layout === "65-iso") return PHYSICAL_KEY_MAP_65_ISO;
     return PHYSICAL_KEY_MAP_100;
   }
 
   function getBadgeLedIndex(layout) {
-    if (layout === "75") return BADGE_LED_INDEX_75;
-    if (layout === "65") return BADGE_LED_INDEX_65;
+    if (layout === "75" || layout === "75-iso") return BADGE_LED_INDEX_75;
+    if (layout === "65" || layout === "65-iso") return BADGE_LED_INDEX_65;
     return BADGE_LED_INDEX;
   }
 
@@ -401,12 +476,16 @@
     return null;
   }
 
-  function buildSetCustomActuationMode() {
+  function buildSetActuationMode(modeCode) {
     const pkt = new Uint8Array(REPORT_LENGTH);
     pkt[1] = 29;
-    pkt[2] = 3;
+    pkt[2] = clamp(Math.trunc(modeCode ?? 3), 0, 3);
     pkt[8] = calculateChecksum(pkt, 1, 7);
     return pkt;
+  }
+
+  function buildSetCustomActuationMode() {
+    return buildSetActuationMode(3);
   }
 
   function buildGetActuationMode() {
@@ -683,6 +762,126 @@
     return pkt;
   }
 
+  function buildGetSleepTimer() {
+    const pkt = new Uint8Array(REPORT_LENGTH);
+    pkt[1] = 146;
+    pkt[8] = calculateChecksum(pkt, 1, 7);
+    return pkt;
+  }
+
+  function parseSleepTimerResponse(report, connection = "USB") {
+    const offset = report.length >= 14 && report[0] === 0 && report[1] === 146 ? 1 : 0;
+    if (report.length < offset + 13 || report[offset] !== 146) return null;
+    const fieldOffset = String(connection || "").toLowerCase() === "receiver" ? 3 : 9;
+    const seconds = (report[offset + fieldOffset] | (report[offset + fieldOffset + 1] << 8)) & 0xFFFF;
+    if (seconds === 0 || seconds === 65535) {
+      return { enabled: false, idleMinutes: 5 };
+    }
+    return { enabled: true, idleMinutes: clamp(Math.round(seconds / 60), 1, 254) };
+  }
+
+  function buildSetSleepTimer(enabled, idleMinutes, includeWirelessLinks = false) {
+    const pkt = new Uint8Array(REPORT_LENGTH);
+    pkt[1] = 18;
+    pkt[8] = calculateChecksum(pkt, 1, 7);
+    const timerVal = enabled ? (clamp(Math.trunc(idleMinutes ?? 5), 1, 254) * 60) : 0;
+    const writeU16Le = (cmdIdx, val) => {
+      pkt[1 + cmdIdx] = val & 0xFF;
+      pkt[1 + cmdIdx + 1] = (val >> 8) & 0xFF;
+    };
+    if (includeWirelessLinks) {
+      writeU16Le(8, timerVal);
+      writeU16Le(12, 65535);
+      writeU16Le(10, timerVal);
+      writeU16Le(14, 65535);
+    }
+    writeU16Le(16, timerVal);
+    writeU16Le(18, 65535);
+    return pkt;
+  }
+
+  function buildGetBatteryState(connection = "USB") {
+    const pkt = new Uint8Array(REPORT_LENGTH);
+    if (String(connection || "").toLowerCase() === "receiver") {
+      pkt[1] = 247;
+      return pkt;
+    }
+    pkt[1] = 131;
+    pkt[8] = calculateChecksum(pkt, 1, 7);
+    return pkt;
+  }
+
+  function parseBatteryStateResponse(connection, report) {
+    if (String(connection || "").toLowerCase() === "receiver") {
+      const off = report.length >= 4 && report[0] === 0 && report[1] === 247 ? 1 : 0;
+      if (report.length < off + 2 || report[off] !== 247) return null;
+      const pct = report[off + 1];
+      if (pct > 100) return null;
+      return { percent: pct, state: "discharging" };
+    }
+    const offset = report.length >= 4 && report[0] === 0 && report[1] === 131 ? 1 : 0;
+    if (report.length < offset + 3 || report[offset] !== 131) return null;
+    const states = ["discharging", "charging", "full", "error"];
+    return {
+      percent: clamp(report[offset + 1], 0, 100),
+      state: states[report[offset + 2]] || "unknown"
+    };
+  }
+
+  function getMacroRepeatType(mode) {
+    if (mode === "Toggle") return 1;
+    if (mode === "RepeatWhileHolding") return 2;
+    return 0;
+  }
+
+  function encodeMacroKeyCode(macroSlot, mode) {
+    return new Uint8Array([9, getMacroRepeatType(mode), clamp(Math.trunc(macroSlot ?? 1), 1, 16), 0]);
+  }
+
+  function buildMacroReports(macro) {
+    const slot = clamp(Math.trunc(macro.slot ?? 1), 1, 16);
+    const repeatCount = clamp(Math.trunc(macro.repeatCount ?? 1), 1, 255);
+    const seq = [repeatCount, 0];
+    for (const ev of (Array.isArray(macro.events) ? macro.events : [])) {
+      if (!ev || !ev.key || ev.key === "None" || !Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, ev.key)) continue;
+      const kc = HID_KEY_CODE_MAP[ev.key];
+      const delay = clamp(Math.trunc(ev.delayMs ?? 20), 1, 65535);
+      seq.push(kc);
+      if (delay <= 127) {
+        seq.push((ev.press ? 128 : 0) | (delay & 127));
+      } else {
+        seq.push(ev.press ? 128 : 0);
+        seq.push(delay & 0xFF);
+        seq.push((delay >> 8) & 0xFF);
+      }
+    }
+    if (seq.length <= 2) return [];
+    seq.push(0, 0);
+
+    const pageSize = 56;
+    const maxPages = 5;
+    const pageCount = Math.ceil(seq.length / pageSize);
+    if (pageCount > maxPages) {
+      throw new Error(`Macro '${macro.name || slot}' exceeds 5-page firmware limit (${seq.length} bytes / max 280 bytes).`);
+    }
+
+    const reports = [];
+    for (let p = 0; p < pageCount; p++) {
+      const pkt = new Uint8Array(REPORT_LENGTH);
+      pkt[1] = 22;
+      pkt[2] = slot;
+      pkt[3] = p;
+      pkt[4] = pageSize;
+      pkt[5] = p === pageCount - 1 ? 1 : 0;
+      pkt[8] = calculateChecksum(pkt, 1, 7);
+      const offset = p * pageSize;
+      const count = Math.min(pageSize, seq.length - offset);
+      for (let i = 0; i < count; i++) pkt[9 + i] = seq[offset + i];
+      reports.push(pkt);
+    }
+    return reports;
+  }
+
   function createDefaultStudioData() {
     const profiles = [];
     for (let p = 0; p < 3; p++) {
@@ -697,7 +896,7 @@
             global: { pressMm: 2.0, rapidTrigger: false, rtPressMm: 0.2, rtReleaseMm: 0.3 },
             perKey: []
           },
-          keybindings: { remaps: [], modTaps: [], toggles: [], dks: [] }
+          keybindings: { remaps: [], modTaps: [], toggles: [], dks: [], macros: [] }
         });
       }
       profiles.push({
@@ -718,7 +917,13 @@
         }
       });
     }
-    return { schemaVersion: 1, activeProfileIndex: 0, profiles };
+    return {
+      schemaVersion: 1,
+      activeProfileIndex: 0,
+      sleepTimer: { enabled: false, idleMinutes: 5 },
+      macros: [],
+      profiles
+    };
   }
 
   function isPlainObj(v) {
@@ -729,6 +934,37 @@
     const out = isPlainObj(data) ? data : createDefaultStudioData();
     out.schemaVersion = 1;
     out.activeProfileIndex = clamp(Math.trunc(out.activeProfileIndex ?? 0), 0, 2);
+    out.sleepTimer = isPlainObj(out.sleepTimer)
+      ? { enabled: Boolean(out.sleepTimer.enabled), idleMinutes: clamp(Math.trunc(out.sleepTimer.idleMinutes ?? 5), 1, 254) }
+      : { enabled: false, idleMinutes: 5 };
+    const macroList = [];
+    const usedSlots = new Set();
+    for (const m of (Array.isArray(out.macros) ? out.macros : [])) {
+      if (!isPlainObj(m)) continue;
+      const slot = clamp(Math.trunc(m.slot ?? 1), 1, 16);
+      if (usedSlots.has(slot)) continue;
+      usedSlots.add(slot);
+      const name = typeof m.name === "string" && m.name.trim() ? m.name.trim().slice(0, 32) : `Macro ${slot}`;
+      const mode = (m.mode === "NoRepeat" || m.mode === "Toggle" || m.mode === "RepeatWhileHolding") ? m.mode : "NoRepeat";
+      const repeatCount = clamp(Math.trunc(m.repeatCount ?? 1), 1, 255);
+      const events = [];
+      let encodedBytes = 4;
+      for (const ev of (Array.isArray(m.events) ? m.events : [])) {
+        if (!isPlainObj(ev) || typeof ev.key !== "string" || !ev.key || ev.key === "None") continue;
+        if (!Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, ev.key)) continue;
+        const delayMs = clamp(Math.trunc(ev.delayMs ?? 20), 1, 65535);
+        const cost = delayMs <= 127 ? 2 : 4;
+        if (encodedBytes + cost > 280) break;
+        encodedBytes += cost;
+        events.push({
+          key: ev.key,
+          press: Boolean(ev.press),
+          delayMs
+        });
+      }
+      macroList.push({ slot, name, mode, repeatCount, events });
+    }
+    out.macros = macroList.sort((a, b) => a.slot - b.slot);
     const rawProfs = Array.isArray(out.profiles) ? out.profiles.filter(isPlainObj).slice(0, 3) : [];
     const def = createDefaultStudioData();
     while (rawProfs.length < 3) rawProfs.push(def.profiles[rawProfs.length]);
@@ -758,7 +994,7 @@
       const ledMap = new Map();
       for (const k of (Array.isArray(prof.perKeyLighting.keys) ? prof.perKeyLighting.keys : [])) {
         if (!isPlainObj(k) || typeof k.key !== "string" || !k.key) continue;
-        if (k.key !== "Badge" && k.key !== "Sidelight" && !Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k.key)) continue;
+        if (k.key !== "Badge" && k.key !== "Sidelight" && !isKnownPhysicalKey(k.key)) continue;
         ledMap.set(k.key, {
           key: k.key,
           color: sanitizeHexColor(k.color, "#FF3B30"),
@@ -786,7 +1022,7 @@
 
         const actMap = new Map();
         for (const k of (Array.isArray(layer.actuation.perKey) ? layer.actuation.perKey : [])) {
-          if (!isPlainObj(k) || typeof k.key !== "string" || !Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k.key)) continue;
+          if (!isPlainObj(k) || !isKnownPhysicalKey(k.key)) continue;
           actMap.set(k.key, {
             key: k.key,
             pressMm: round1(k.pressMm, 1.0),
@@ -798,7 +1034,7 @@
         layer.actuation.perKey = Array.from(actMap.values());
 
         layer.keybindings = isPlainObj(layer.keybindings) ? layer.keybindings : {};
-        const hasPhys = (k) => Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k);
+        const hasPhys = (k) => isKnownPhysicalKey(k);
         const hasHid = (k) => Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, k);
         const hasOut = (k) => isValidOutputKey(k);
 
@@ -854,6 +1090,18 @@
           });
         }
         layer.keybindings.dks = Array.from(dksMap.values());
+
+        const mbMap = new Map();
+        for (const mb of (Array.isArray(layer.keybindings.macros) ? layer.keybindings.macros : [])) {
+          if (!mb || (!hasPhys(mb.triggerKey) && !isRotaryKey(mb.triggerKey))) continue;
+          const mode = (mb.mode === "NoRepeat" || mb.mode === "Toggle" || mb.mode === "RepeatWhileHolding") ? mb.mode : "NoRepeat";
+          mbMap.set(mb.triggerKey, {
+            triggerKey: mb.triggerKey,
+            macroSlot: clamp(Math.trunc(mb.macroSlot ?? 1), 1, 16),
+            mode
+          });
+        }
+        layer.keybindings.macros = Array.from(mbMap.values());
       }
     }
     return out;
@@ -880,6 +1128,10 @@
     PHYSICAL_KEY_MAP_100,
     PHYSICAL_KEY_MAP_75,
     PHYSICAL_KEY_MAP_65,
+    PHYSICAL_KEY_MAP_100_ISO,
+    PHYSICAL_KEY_MAP_75_ISO,
+    PHYSICAL_KEY_MAP_65_ISO,
+    isKnownPhysicalKey,
     ROTARY_KEY_MAP_100,
     ROTARY_KEY_MAP_COMPACT,
     HID_KEY_CODE_MAP,
@@ -910,6 +1162,7 @@
     buildSetProfileIndex,
     buildGetFwVersion,
     parseFwVersionResponse,
+    buildSetActuationMode,
     buildSetCustomActuationMode,
     buildGetActuationMode,
     parseActuationModeResponse,
@@ -927,6 +1180,14 @@
     buildDebounce,
     buildVisualization,
     buildCalibration,
+    buildGetSleepTimer,
+    parseSleepTimerResponse,
+    buildSetSleepTimer,
+    buildGetBatteryState,
+    parseBatteryStateResponse,
+    getMacroRepeatType,
+    encodeMacroKeyCode,
+    buildMacroReports,
     createDefaultStudioData,
     sanitizeStudioData
   };

@@ -160,6 +160,12 @@
     restTimerId: 0
   };
 
+  const macroUi = {
+    selectedSlot: null,
+    recording: false,
+    lastTs: 0
+  };
+
   const KNOB_PRESETS = {
     volume: { label: "Volume", cw: ["MediaVolumeUp", "", ""], ccw: ["MediaVolumeDown", "", ""], click: ["MediaMute", "", ""] },
     led: { label: "LED Brightness", cw: ["LedBrightnessUp", "", ""], ccw: ["LedBrightnessDown", "", ""] },
@@ -694,9 +700,18 @@
   }
 
   function refreshDirtyButtons() {
-    $("#btnFlashActuation").classList.toggle("btn-dirty", state.dirty.actuation.has(dirtySlotKey("actuation")));
-    $("#btnFlashAllLight").classList.toggle("btn-dirty", state.dirty.lighting.has(dirtySlotKey("lighting")));
-    $("#btnFlashKeybindings").classList.toggle("btn-dirty", state.dirty.keybindings.has(dirtySlotKey("keybindings")));
+    const dAct = state.dirty.actuation.has(dirtySlotKey("actuation"));
+    const dLight = state.dirty.lighting.has(dirtySlotKey("lighting"));
+    const dKb = state.dirty.keybindings.has(dirtySlotKey("keybindings"));
+    $("#btnFlashActuation").classList.toggle("btn-dirty", dAct);
+    $("#btnFlashAllLight").classList.toggle("btn-dirty", dLight);
+    $("#btnFlashKeybindings").classList.toggle("btn-dirty", dKb);
+    const dirtyCount = (dAct ? 1 : 0) + (dLight ? 1 : 0) + (dKb ? 1 : 0);
+    const btnAll = $("#btnSaveAllDirty");
+    if (btnAll) {
+      btnAll.hidden = dirtyCount === 0;
+      btnAll.textContent = dirtyCount > 1 ? `Save All (${dirtyCount})` : "Save All";
+    }
   }
 
   function markDirty(section, isDirty = true) {
@@ -1200,8 +1215,8 @@
     if (desktopNote) desktopNote.hidden = !isWebHid;
 
     $("#connDot").className = `brand-dot ${s.connected ? "online" : "offline"}`;
-    const shortModel = (s.model || "GMMK 3 HE").replace(" Wired ANSI", "");
-    const hz = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (isWebHid ? "WebHID" : "");
+    const shortModel = (s.model || "GMMK 3 HE").replace(" Wired ANSI", "").replace(" Wired ISO", " ISO");
+    const hz = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (isWebHid ? (s.connection === "Receiver" ? "2.4 GHz" : "WebHID") : "");
     const fw = s.firmwareWired || "";
     $("#connMeta").textContent = s.connected
       ? [shortModel, hz, fw].filter(Boolean).join("  ·  ")
@@ -1210,6 +1225,20 @@
     $("#btnImportCore").hidden = !s.gloriousCoreProfilesAvailable;
     $("#toggleViz").checked = !!s.visualizationActive;
     $("#travelBody").hidden = !s.visualizationActive;
+
+    const batEl = $("#batteryBadge");
+    if (batEl) {
+      if (s.connected && s.wireless && s.battery) {
+        const b = s.battery;
+        const prefix = b.state === "charging" ? "CHG" : (b.state === "full" ? "FULL" : "BAT");
+        batEl.hidden = false;
+        batEl.textContent = `${prefix} ${b.percent}%`;
+        batEl.className = `flash-pill mono ${b.percent <= 20 && b.state !== "charging" ? "warn" : "ok"}`;
+        batEl.title = `Wireless battery: ${b.percent}% (${b.state})`;
+      } else {
+        batEl.hidden = true;
+      }
+    }
 
     const pill = $("#flashStatusPill");
     const fl = s.flashState;
@@ -1230,15 +1259,17 @@
       const ledSummary = fl.baseLighting
         ? `${fl.baseLighting.effect} ${fl.baseLighting.color} (${fl.baseLighting.brightness}%)`
         : "n/a";
-      pill.title = `Synced from onboard flash: ${slotTxt}, Actuation=${modeTxt}, Base LED=${ledSummary}. Per-key mm and per-key RGB are write-only on KBv103 firmware.`;
+      const sleepSummary = fl.sleepTimer ? (fl.sleepTimer.enabled ? `${fl.sleepTimer.idleMinutes}m` : "Off") : "n/a";
+      pill.title = `Synced from onboard flash: ${slotTxt}, Actuation=${modeTxt}, Base LED=${ledSummary}, Sleep=${sleepSummary}. Per-key mm and per-key RGB are write-only on firmware.`;
     }
 
     if (s.connected) {
-      $("#hwPollingBadge").textContent = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (isWebHid ? "WebHID" : "-- Hz");
+      $("#hwPollingBadge").textContent = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (s.connection === "Receiver" ? "2.4 GHz" : (isWebHid ? "WebHID" : "-- Hz"));
       $("#hwPollingBadge").className = "mono badge-pill ok";
       const lines = [
         `${s.model} (${s.vidPid || ""})`,
         `Firmware: ${[s.firmwareWired, s.firmwareRf, s.firmwareLed].filter(Boolean).join(" / ") || "Unknown"}`,
+        s.wireless ? `Link: ${s.connection === "Receiver" ? "2.4 GHz Wireless Receiver" : "USB Wired (Wireless Board)"}${s.battery ? ` · Battery ${s.battery.percent}% (${s.battery.state})` : ""}` : "",
         s.usbPolling
           ? `USB: ${s.usbPolling.speed}, Port ${s.usbPolling.port}, bInterval=${s.usbPolling.bInterval} (${s.usbPolling.intervalMs} ms)`
           : (isWebHid ? "Transport: Browser WebHID (65-byte vendor feature reports)" : "USB descriptor unavailable"),
@@ -1280,7 +1311,10 @@
       }
     }
     renderCalibrationPanel();
-    if (state.data) renderLightingPanel();
+    if (state.data) {
+      renderLightingPanel();
+      renderPerformancePanel();
+    }
   }
 
   function renderProfileSelectors() {
@@ -1470,6 +1504,7 @@
     kb.modTaps.forEach(x => kbMap.set(x.triggerKey, "MT"));
     kb.toggles.forEach(x => kbMap.set(x.triggerKey, "TGL"));
     kb.dks.forEach(x => kbMap.set(x.triggerKey, "DKS"));
+    (kb.macros || []).forEach(x => kbMap.set(x.triggerKey, `M#${x.macroSlot}`));
 
     if (state.activeTab !== "lighting") {
       stopLightingPreview();
@@ -1875,6 +1910,159 @@
     $$(".key-select").forEach(s => s.innerHTML = keyHtml);
     $$(".key-select-opt").forEach(s => s.innerHTML = optKeyHtml);
     $$(".mod-select").forEach(s => s.innerHTML = modHtml);
+    const P = window.GMMK3_PROTOCOL;
+    const macroKeyHtml = LAYOUTS.assignableKeys
+      .filter(k => k.id !== "None" && P && Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, k.id))
+      .map(k => `<option value="${k.id}">${k.label}</option>`)
+      .join("");
+    $$(".macro-key-select").forEach(s => s.innerHTML = macroKeyHtml);
+  }
+
+  function calcMacroByteLength(macro) {
+    if (!macro || !Array.isArray(macro.events) || macro.events.length === 0) return 0;
+    let bytes = 4;
+    for (const ev of macro.events) {
+      const d = Math.max(1, Math.trunc(Number(ev.delayMs) || 1));
+      bytes += d <= 127 ? 2 : 4;
+    }
+    return bytes;
+  }
+
+  function getSelectedMacro() {
+    const list = state.data?.macros || [];
+    if (list.length === 0) {
+      macroUi.selectedSlot = null;
+      return null;
+    }
+    let found = list.find(m => m.slot === macroUi.selectedSlot);
+    if (!found) {
+      found = list[0];
+      macroUi.selectedSlot = found.slot;
+    }
+    return found;
+  }
+
+  function stopMacroRecording() {
+    if (!macroUi.recording) return;
+    macroUi.recording = false;
+    macroUi.lastTs = 0;
+    const btn = $("#btnMacroRecord");
+    if (btn) {
+      btn.textContent = "Record Keys";
+      btn.classList.remove("btn-rec-active");
+    }
+  }
+
+  function markMacroDirtyIfBound(slot) {
+    if (!state.data) return;
+    let changed = false;
+    state.data.profiles.forEach((prof, pIdx) => {
+      prof.layers.forEach((lay, lIdx) => {
+        if ((lay.keybindings.macros || []).some(m => m.macroSlot === slot)) {
+          state.dirty.keybindings.add(`${pIdx}:${lIdx}`);
+          changed = true;
+        }
+      });
+    });
+    if (changed) refreshDirtyButtons();
+  }
+
+  function renderMacroPanel() {
+    if (!state.data) return;
+    const list = state.data.macros || (state.data.macros = []);
+    $("#macroCountBadge").textContent = `${list.length} / 16`;
+    $("#btnMacroNew").disabled = state.busy || list.length >= 16;
+
+    const pickerRow = $("#macroPickerRow");
+    const body = $("#macroEditorBody");
+    const sel = $("#macroSelect");
+    const m = getSelectedMacro();
+
+    if (!m) {
+      stopMacroRecording();
+      pickerRow.hidden = true;
+      body.hidden = true;
+      return;
+    }
+
+    pickerRow.hidden = false;
+    body.hidden = false;
+    sel.innerHTML = list.map(item => `<option value="${item.slot}">#${item.slot}: ${escHtml(item.name)} (${item.events.length})</option>`).join("");
+    sel.value = String(m.slot);
+
+    if (document.activeElement !== $("#macroName")) $("#macroName").value = m.name;
+    $("#macroMode").value = m.mode || "NoRepeat";
+    $("#macroRepeatCount").value = String(m.repeatCount ?? 1);
+    $("#macroRepeatWrap").hidden = m.mode !== "NoRepeat";
+
+    const bytes = calcMacroByteLength(m);
+    const budgetEl = $("#macroByteBudget");
+    budgetEl.textContent = `${bytes} / 280 B`;
+    budgetEl.style.color = bytes > 280 ? "#f87171" : "";
+
+    const recBtn = $("#btnMacroRecord");
+    recBtn.textContent = macroUi.recording ? "Stop Recording" : "Record Keys";
+    recBtn.classList.toggle("btn-rec-active", macroUi.recording);
+
+    const evList = $("#macroEventsList");
+    if (m.events.length === 0) {
+      evList.innerHTML = `<div class="hint">No steps yet. Click Record Keys or add steps above.</div>`;
+    } else {
+      evList.innerHTML = m.events.map((ev, idx) =>
+        `<div class="macro-ev-row" data-idx="${idx}">` +
+        `<span class="macro-ev-kind ${ev.press ? "down" : "up"}">${ev.press ? "DN" : "UP"}</span>` +
+        `<span class="mono">${escHtml(shortKeyTag(ev.key))}</span>` +
+        `<input type="number" class="macro-ev-delay mono" data-ev-delay="${idx}" min="1" max="65535" value="${ev.delayMs}" title="Delay ms" />` +
+        `<button class="macro-ev-btn" data-ev-up="${idx}" title="Move up">&#9650;</button>` +
+        `<button class="macro-ev-btn" data-ev-dn="${idx}" title="Move down">&#9660;</button>` +
+        `<button class="macro-ev-btn" data-ev-del="${idx}" title="Delete">&times;</button>` +
+        `</div>`
+      ).join("");
+
+      evList.querySelectorAll("[data-ev-delay]").forEach(inp => {
+        inp.onchange = () => {
+          const i = Number(inp.dataset.evDelay);
+          const v = Math.min(65535, Math.max(1, Math.trunc(Number(inp.value) || 1)));
+          m.events[i].delayMs = v;
+          inp.value = String(v);
+          markMacroDirtyIfBound(m.slot);
+          saveLocalOnly().catch(() => {});
+          renderMacroPanel();
+        };
+      });
+      evList.querySelectorAll("[data-ev-up]").forEach(b => {
+        b.onclick = () => {
+          const i = Number(b.dataset.evUp);
+          if (i <= 0) return;
+          pushHistory();
+          [m.events[i - 1], m.events[i]] = [m.events[i], m.events[i - 1]];
+          markMacroDirtyIfBound(m.slot);
+          saveLocalOnly().catch(() => {});
+          renderMacroPanel();
+        };
+      });
+      evList.querySelectorAll("[data-ev-dn]").forEach(b => {
+        b.onclick = () => {
+          const i = Number(b.dataset.evDn);
+          if (i >= m.events.length - 1) return;
+          pushHistory();
+          [m.events[i], m.events[i + 1]] = [m.events[i + 1], m.events[i]];
+          markMacroDirtyIfBound(m.slot);
+          saveLocalOnly().catch(() => {});
+          renderMacroPanel();
+        };
+      });
+      evList.querySelectorAll("[data-ev-del]").forEach(b => {
+        b.onclick = () => {
+          const i = Number(b.dataset.evDel);
+          pushHistory();
+          m.events.splice(i, 1);
+          markMacroDirtyIfBound(m.slot);
+          saveLocalOnly().catch(() => {});
+          renderMacroPanel();
+        };
+      });
+    }
   }
 
   function syncTargetModPair(targetSel, mod1Sel, mod2Sel) {
@@ -1911,6 +2099,12 @@
     kb.modTaps.forEach(x => items.push({ key: x.triggerKey, text: `${x.triggerKey}: Tap ${x.tapKey} / Hold ${x.holdKey}`, tag: "MT" }));
     kb.toggles.forEach(x => items.push({ key: x.triggerKey, text: `${x.triggerKey}: Toggle ${x.toggleKey}`, tag: "TGL" }));
     kb.dks.forEach(x => items.push({ key: x.triggerKey, text: `${x.triggerKey}: DKS @ ${x.stageOneMm}mm`, tag: "DKS" }));
+    (kb.macros || []).forEach(x => {
+      const def = (state.data.macros || []).find(m => m.slot === x.macroSlot);
+      items.push({ key: x.triggerKey, text: `${x.triggerKey}: Macro #${x.macroSlot}${def ? ` (${def.name})` : ""}`, tag: "MAC" });
+    });
+
+    renderMacroPanel();
 
     $("#kbTotalBadge").textContent = String(items.length);
     const list = $("#bindingsList");
@@ -1950,12 +2144,14 @@
     const mt = kb.modTaps.find(x => x.triggerKey === keyId);
     const tg = kb.toggles.find(x => x.triggerKey === keyId);
     const dks = kb.dks.find(x => x.triggerKey === keyId);
+    const mac = (kb.macros || []).find(x => x.triggerKey === keyId);
 
     let type = "default";
     if (remap) type = "remap";
     else if (mt) type = "modtap";
     else if (tg) type = "toggle";
     else if (dks) type = "dks";
+    else if (mac) type = "macro";
 
     $("#kbType").value = type;
     const canToggle = LAYOUTS.assignableKeys.some(x => x.id === keyId);
@@ -1966,6 +2162,18 @@
       type = "default";
     }
     showKbSubSection(type);
+
+    const macroList = state.data.macros || [];
+    const slotSel = $("#kbMacroSlot");
+    if (macroList.length === 0) {
+      slotSel.innerHTML = `<option value="">-- Create a macro below --</option>`;
+      $("#kbMacroEmptyHint").hidden = false;
+    } else {
+      slotSel.innerHTML = macroList.map(m => `<option value="${m.slot}">#${m.slot}: ${escHtml(m.name)} (${m.events.length} steps)</option>`).join("");
+      slotSel.value = String(mac?.macroSlot || macroList[0].slot);
+      $("#kbMacroEmptyHint").hidden = true;
+    }
+    $("#kbMacroMode").value = mac?.mode || (macroList.find(m => m.slot === Number(slotSel.value))?.mode || "NoRepeat");
 
     const fallbackKey = canToggle ? keyId : LAYOUTS.assignableKeys[0].id;
     $("#remapTarget").value = remap?.targetKey || fallbackKey;
@@ -1994,7 +2202,7 @@
   }
 
   function showKbSubSection(type) {
-    ["remap", "modtap", "toggle", "dks"].forEach(t => {
+    ["remap", "modtap", "toggle", "dks", "macro"].forEach(t => {
       $(`#kbSection-${t}`).hidden = t !== type;
     });
   }
@@ -2015,6 +2223,28 @@
     $("#perfPolling").value = String(l.pollingRateHz || 1000);
     $("#perfDebounce").value = String(l.debounceMs ?? 2);
     $("#lblDebounce").textContent = `${l.debounceMs ?? 2} ms`;
+
+    const sl = state.data.sleepTimer || { enabled: false, idleMinutes: 5 };
+    $("#perfSleepEnabled").checked = Boolean(sl.enabled);
+    $("#perfSleepMins").value = String(Math.min(60, Math.max(1, sl.idleMinutes || 5)));
+    $("#lblSleepMins").textContent = `${sl.idleMinutes || 5} min`;
+    $("#perfSleepMinsRow").hidden = !sl.enabled;
+    const flSl = state.status?.flashState?.sleepTimer;
+    const slBadge = $("#sleepFlashBadge");
+    if (slBadge) {
+      if (flSl) {
+        slBadge.textContent = flSl.enabled ? `${flSl.idleMinutes}m` : "Off";
+        slBadge.className = `mono badge-pill ${flSl.enabled ? "ok" : ""}`;
+      } else {
+        slBadge.textContent = sl.enabled ? `${sl.idleMinutes}m` : "Off";
+        slBadge.className = "mono badge-pill";
+      }
+    }
+    const flMode = state.status?.flashState?.actuationModeCode;
+    if (flMode != null && flMode >= 0 && flMode <= 3) {
+      $("#perfActMode").value = String(flMode);
+    }
+
     renderKeyTestStats();
     renderCalibrationPanel();
   }
@@ -2073,6 +2303,9 @@
           if (!confirm("Calibration scan is still active on the keyboard. Save and finish calibration before switching tabs?")) return;
           const ok = await finishGuidedCalibration(false);
           if (!ok) return;
+        }
+        if (state.activeTab === "keybindings" && btn.dataset.tab !== "keybindings") {
+          stopMacroRecording();
         }
         if (state.activeTab === "performance" && btn.dataset.tab !== "performance" && keyTest.active) {
           keyTest.active = false;
@@ -2350,6 +2583,7 @@
     });
 
     window.addEventListener("blur", () => {
+      stopMacroRecording();
       if (keyTest.active && keyTest.down.size > 0) {
         const held = [...keyTest.down];
         keyTest.down.clear();
@@ -2357,7 +2591,37 @@
       }
     });
 
+    const recordMacroKey = (e, isPress) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
+      const P = window.GMMK3_PROTOCOL;
+      const m = getSelectedMacro();
+      if (!m || !P || !Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, e.code) || e.code === "None") return false;
+      e.preventDefault();
+      const now = performance.now();
+      const prev = m.events.length > 0 ? m.events[m.events.length - 1] : null;
+      const nextPrevDelay = (prev && macroUi.lastTs > 0) ? Math.min(65535, Math.max(1, Math.round(now - macroUi.lastTs))) : null;
+      const curBytes = calcMacroByteLength(m);
+      const prevExtra = (prev && nextPrevDelay !== null && prev.delayMs <= 127 && nextPrevDelay > 127) ? 2 : 0;
+      const projected = (curBytes === 0 ? 4 : curBytes) + prevExtra + 2;
+      if (projected > 280) {
+        stopMacroRecording();
+        toast("Macro reached 280-byte firmware limit.", "warn");
+        return true;
+      }
+      if (prev && nextPrevDelay !== null) prev.delayMs = nextPrevDelay;
+      m.events.push({ key: e.code, press: isPress, delayMs: 20 });
+      macroUi.lastTs = now;
+      markMacroDirtyIfBound(m.slot);
+      saveLocalOnly().catch(() => {});
+      renderMacroPanel();
+      return true;
+    };
+
     window.addEventListener("keyup", (e) => {
+      if (macroUi.recording && state.activeTab === "keybindings") {
+        if (recordMacroKey(e, false)) return;
+      }
       if (!keyTest.active || state.activeTab !== "performance") return;
       keyTest.down.delete(e.code);
       if (fx.keyMap.has(e.code)) {
@@ -2371,6 +2635,14 @@
       if (!$("#modalBackdrop").hidden) {
         if (e.key === "Escape") closeModal();
         return;
+      }
+      if (macroUi.recording && state.activeTab === "keybindings") {
+        if (e.repeat) {
+          const tag = e.target && e.target.tagName;
+          if (tag !== "INPUT" && tag !== "TEXTAREA" && tag !== "SELECT") e.preventDefault();
+          return;
+        }
+        if (recordMacroKey(e, true)) return;
       }
       if (cal.stage === "scan" && state.activeTab === "performance") {
         if (e.code === "F12" && (e.ctrlKey || e.shiftKey)) return;
@@ -2691,7 +2963,8 @@
       const wasBound = kb.remaps.some(x => x.sourceKey === keyId)
         || kb.modTaps.some(x => x.triggerKey === keyId)
         || kb.toggles.some(x => x.triggerKey === keyId)
-        || kb.dks.some(x => x.triggerKey === keyId);
+        || kb.dks.some(x => x.triggerKey === keyId)
+        || (kb.macros || []).some(x => x.triggerKey === keyId);
       const slotScope = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:${keyId}`;
       const t = $("#kbType").value;
       if (t === "remap" && !$("#remapTarget").value) {
@@ -2713,12 +2986,21 @@
           return;
         }
       }
+      if (t === "macro") {
+        const slot = Number($("#kbMacroSlot").value);
+        const def = (state.data.macros || []).find(m => m.slot === slot);
+        if (!def || def.events.length === 0) {
+          toast("Create a macro with at least one key step below first.", "err");
+          return;
+        }
+      }
 
       pushHistory();
       kb.remaps = kb.remaps.filter(x => x.sourceKey !== keyId);
       kb.modTaps = kb.modTaps.filter(x => x.triggerKey !== keyId);
       kb.toggles = kb.toggles.filter(x => x.triggerKey !== keyId);
       kb.dks = kb.dks.filter(x => x.triggerKey !== keyId);
+      kb.macros = (kb.macros || []).filter(x => x.triggerKey !== keyId);
 
       if (t === "default") {
         if (wasBound) state.pendingClearedKeys.add(slotScope);
@@ -2759,6 +3041,12 @@
           stageTwoPress: pt("#dksS2P", "#dksS2PC"),
           stageTwoRelease: pt("#dksS2R", "#dksS2RC"),
           stageOneRelease: pt("#dksS1R", "#dksS1RC")
+        });
+      } else if (t === "macro") {
+        kb.macros.push({
+          triggerKey: keyId,
+          macroSlot: Number($("#kbMacroSlot").value),
+          mode: $("#kbMacroMode").value || "NoRepeat"
         });
       }
 
@@ -2867,6 +3155,7 @@
     };
 
     $("#btnFlashKeybindings").onclick = async () => {
+      stopMacroRecording();
       setBusy(true, "Flashing keybindings...");
       try {
         const prefix = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:`;
@@ -2884,6 +3173,185 @@
         const res = await api.send("POST", "/api/apply/keybindings", state.data);
         if (res.success) markDirty("keybindings", false);
         toast(res.message, res.success ? "ok" : "err");
+      } catch (e) { toast(e.message, "err"); }
+      finally { setBusy(false); }
+    };
+
+    $("#btnMacroNew").onclick = () => {
+      stopMacroRecording();
+      const list = state.data.macros || (state.data.macros = []);
+      if (list.length >= 16) return;
+      let slot = 1;
+      while (list.some(m => m.slot === slot) && slot <= 16) slot++;
+      pushHistory();
+      list.push({ slot, name: `Macro ${slot}`, mode: "NoRepeat", repeatCount: 1, events: [] });
+      list.sort((a, b) => a.slot - b.slot);
+      macroUi.selectedSlot = slot;
+      saveLocalOnly().catch(() => {});
+      renderKeybindingsPanel();
+      toast(`Created Macro #${slot}.`);
+    };
+    $("#macroSelect").onchange = (e) => {
+      stopMacroRecording();
+      macroUi.selectedSlot = Number(e.target.value);
+      renderMacroPanel();
+    };
+    $("#btnMacroDelete").onclick = () => {
+      stopMacroRecording();
+      const m = getSelectedMacro();
+      if (!m) return;
+      if (!confirm(`Delete Macro #${m.slot} (${m.name})? Any keybindings referencing it will also be removed.`)) return;
+      pushHistory();
+      state.data.macros = state.data.macros.filter(x => x.slot !== m.slot);
+      state.data.profiles.forEach((prof, pIdx) => {
+        prof.layers.forEach((lay, lIdx) => {
+          const removed = (lay.keybindings.macros || []).filter(x => x.macroSlot === m.slot);
+          if (removed.length > 0) {
+            removed.forEach(mb => state.pendingClearedKeys.add(`${pIdx}:${lIdx}:${mb.triggerKey}`));
+            state.dirty.keybindings.add(`${pIdx}:${lIdx}`);
+          }
+          lay.keybindings.macros = (lay.keybindings.macros || []).filter(x => x.macroSlot !== m.slot);
+        });
+      });
+      macroUi.selectedSlot = null;
+      refreshDirtyButtons();
+      saveLocalOnly().catch(() => {});
+      renderAll();
+      toast(`Deleted Macro #${m.slot}.`);
+    };
+    $("#macroName").oninput = (e) => {
+      const m = getSelectedMacro();
+      if (!m) return;
+      m.name = e.target.value.slice(0, 32) || `Macro ${m.slot}`;
+      saveLocalOnly().catch(() => {});
+    };
+    $("#macroName").onchange = () => renderKeybindingsPanel();
+    $("#macroMode").onchange = (e) => {
+      const m = getSelectedMacro();
+      if (!m) return;
+      m.mode = e.target.value;
+      markMacroDirtyIfBound(m.slot);
+      saveLocalOnly().catch(() => {});
+      renderMacroPanel();
+    };
+    $("#macroRepeatCount").onchange = (e) => {
+      const m = getSelectedMacro();
+      if (!m) return;
+      m.repeatCount = Math.min(255, Math.max(1, Math.trunc(Number(e.target.value) || 1)));
+      e.target.value = String(m.repeatCount);
+      markMacroDirtyIfBound(m.slot);
+      saveLocalOnly().catch(() => {});
+    };
+    $("#btnMacroRecord").onclick = () => {
+      const m = getSelectedMacro();
+      if (!m) return;
+      if (macroUi.recording) {
+        stopMacroRecording();
+      } else {
+        if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
+        macroUi.recording = true;
+        macroUi.lastTs = 0;
+        renderMacroPanel();
+        toast("Recording keys... press keys to capture, then click Stop Recording.");
+      }
+    };
+    $("#btnMacroClearSteps").onclick = () => {
+      stopMacroRecording();
+      const m = getSelectedMacro();
+      if (!m || m.events.length === 0) return;
+      pushHistory();
+      m.events = [];
+      markMacroDirtyIfBound(m.slot);
+      saveLocalOnly().catch(() => {});
+      renderMacroPanel();
+    };
+    $("#btnMacroAddStep").onclick = () => {
+      stopMacroRecording();
+      const m = getSelectedMacro();
+      if (!m) return;
+      const key = $("#macroAddKey").value;
+      const kind = $("#macroAddKind").value;
+      const delayMs = Math.min(65535, Math.max(1, Math.trunc(Number($("#macroAddDelay").value) || 25)));
+      if (!key) return;
+      const addCost = kind === "tap" ? (delayMs <= 127 ? 4 : 8) : (delayMs <= 127 ? 2 : 4);
+      if (calcMacroByteLength(m) + addCost > 280) {
+        toast("Macro would exceed 280-byte firmware limit.", "err");
+        return;
+      }
+      pushHistory();
+      if (kind === "tap") {
+        m.events.push({ key, press: true, delayMs });
+        m.events.push({ key, press: false, delayMs });
+      } else {
+        m.events.push({ key, press: kind === "down", delayMs });
+      }
+      markMacroDirtyIfBound(m.slot);
+      saveLocalOnly().catch(() => {});
+      renderMacroPanel();
+    };
+
+    $("#btnMacPreset").onclick = () => {
+      const kb = curLayer().keybindings;
+      const isSwapped = kb.remaps.some(r => r.sourceKey === "AltLeft" && r.targetKey === "MetaLeft")
+        && kb.remaps.some(r => r.sourceKey === "MetaLeft" && r.targetKey === "AltLeft");
+      pushHistory();
+      kb.remaps = kb.remaps.filter(r => r.sourceKey !== "AltLeft" && r.sourceKey !== "MetaLeft");
+      const prefix = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:`;
+      if (isSwapped) {
+        state.pendingClearedKeys.add(`${prefix}AltLeft`);
+        state.pendingClearedKeys.add(`${prefix}MetaLeft`);
+        toast("Restored Windows Left Win / Alt layout. Save Keybindings to flash.");
+      } else {
+        state.pendingClearedKeys.delete(`${prefix}AltLeft`);
+        state.pendingClearedKeys.delete(`${prefix}MetaLeft`);
+        kb.remaps.push(
+          { sourceKey: "AltLeft", targetKey: "MetaLeft", modifier1: null, modifier2: null },
+          { sourceKey: "MetaLeft", targetKey: "AltLeft", modifier1: null, modifier2: null }
+        );
+        toast("Swapped Left Alt <-> Left Win (Mac Cmd/Opt) on this layer. Save Keybindings to flash.");
+      }
+      markDirty("keybindings", true);
+      saveLocalOnly().catch(() => {});
+      renderKeyboard();
+      renderKeybindingsPanel();
+    };
+
+    $("#btnSaveAllDirty").onclick = async () => {
+      stopMacroRecording();
+      const dLight = state.dirty.lighting.has(dirtySlotKey("lighting"));
+      const dAct = state.dirty.actuation.has(dirtySlotKey("actuation"));
+      const dKb = state.dirty.keybindings.has(dirtySlotKey("keybindings"));
+      if (!dLight && !dAct && !dKb) return;
+      setBusy(true, "Flashing all unsaved changes...");
+      try {
+        if (dLight) {
+          const r = await api.send("POST", "/api/apply/lighting", state.data);
+          if (!r.success) throw new Error(r.message);
+          markDirty("lighting", false);
+        }
+        if (dAct) {
+          const r = await api.send("POST", "/api/apply/actuation", state.data);
+          if (!r.success) throw new Error(r.message);
+          markDirty("actuation", false);
+        }
+        if (dKb) {
+          const prefix = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:`;
+          for (const entry of [...state.pendingClearedKeys]) {
+            if (!entry.startsWith(prefix)) continue;
+            const clr = await api.send("POST", "/api/keybindings/clear", {
+              profileIndex: state.data.activeProfileIndex,
+              layerIndex: curProfile().activeLayerIndex,
+              key: entry.slice(prefix.length)
+            });
+            if (!clr.success) throw new Error(clr.message);
+            state.pendingClearedKeys.delete(entry);
+          }
+          const r = await api.send("POST", "/api/apply/keybindings", state.data);
+          if (!r.success) throw new Error(r.message);
+          markDirty("keybindings", false);
+        }
+        await refreshStatus(false, true);
+        toast("All unsaved changes flashed to keyboard.", "ok");
       } catch (e) { toast(e.message, "err"); }
       finally { setBusy(false); }
     };
@@ -3013,6 +3481,99 @@
       } catch (e) { toast(e.message, "err"); }
       finally { setBusy(false); }
     };
+
+    $("#perfSleepEnabled").onchange = (e) => {
+      state.data.sleepTimer = state.data.sleepTimer || { enabled: false, idleMinutes: 5 };
+      state.data.sleepTimer.enabled = e.target.checked;
+      $("#perfSleepMinsRow").hidden = !e.target.checked;
+    };
+    $("#perfSleepMins").oninput = (e) => {
+      state.data.sleepTimer = state.data.sleepTimer || { enabled: true, idleMinutes: 5 };
+      state.data.sleepTimer.idleMinutes = Number(e.target.value);
+      $("#lblSleepMins").textContent = `${e.target.value} min`;
+    };
+    $("#btnApplySleep").onclick = async () => {
+      setBusy(true, "Applying sleep timer...");
+      try {
+        const enabled = $("#perfSleepEnabled").checked;
+        const mins = Number($("#perfSleepMins").value) || 5;
+        const res = await api.send("POST", "/api/apply/performance", {
+          profileIndex: state.data.activeProfileIndex,
+          layerIndex: curProfile().activeLayerIndex,
+          applySleepTimer: true,
+          sleepEnabled: enabled,
+          sleepIdleMinutes: mins
+        });
+        toast(res.message, res.success ? "ok" : "err");
+        if (res.success) {
+          state.data.sleepTimer = { enabled, idleMinutes: mins };
+          await refreshStatus(false, true);
+          renderPerformancePanel();
+        }
+      } catch (e) { toast(e.message, "err"); }
+      finally { setBusy(false); }
+    };
+
+    $("#btnApplyActMode").onclick = async () => {
+      setBusy(true, "Applying actuation mode...");
+      try {
+        const modeCode = Number($("#perfActMode").value);
+        const res = await api.send("POST", "/api/apply/performance", {
+          profileIndex: state.data.activeProfileIndex,
+          layerIndex: curProfile().activeLayerIndex,
+          applyActuationMode: true,
+          actuationModeCode: modeCode
+        });
+        toast(res.message, res.success ? "ok" : "err");
+        if (res.success) {
+          await refreshStatus(false, true);
+          renderPerformancePanel();
+        }
+      } catch (e) { toast(e.message, "err"); }
+      finally { setBusy(false); }
+    };
+
+    const runSafeReset = async (scope) => {
+      const pIdx = state.data.activeProfileIndex;
+      const lIdx = curProfile().activeLayerIndex;
+      const msg = scope === "profile"
+        ? `Safe-reset Profile ${pIdx + 1} (all 3 layers + base/per-key lighting + knob) on the keyboard using paced writes?`
+        : `Safe-reset Profile ${pIdx + 1} / Layer ${lIdx + 1} (2.0 mm global actuation + native keybindings + knob) on the keyboard?`;
+      if (!confirm(msg)) return;
+      setBusy(true, scope === "profile" ? `Safe-resetting Profile ${pIdx + 1}...` : `Safe-resetting P${pIdx + 1}/L${lIdx + 1}...`);
+      try {
+        const res = await api.send("POST", "/api/hardware/reset", {
+          profileIndex: pIdx,
+          layerIndex: lIdx,
+          scope
+        });
+        toast(res.message, res.success ? "ok" : "err");
+        if (res.success) {
+          state.data = await api.get("/api/profiles");
+          if (scope === "profile") {
+            state.dirty.lighting.delete(String(pIdx));
+            for (let i = 0; i < 3; i++) {
+              state.dirty.actuation.delete(`${pIdx}:${i}`);
+              state.dirty.keybindings.delete(`${pIdx}:${i}`);
+            }
+            for (const entry of [...state.pendingClearedKeys]) {
+              if (entry.startsWith(`${pIdx}:`)) state.pendingClearedKeys.delete(entry);
+            }
+          } else {
+            state.dirty.actuation.delete(`${pIdx}:${lIdx}`);
+            state.dirty.keybindings.delete(`${pIdx}:${lIdx}`);
+            for (const entry of [...state.pendingClearedKeys]) {
+              if (entry.startsWith(`${pIdx}:${lIdx}:`)) state.pendingClearedKeys.delete(entry);
+            }
+          }
+          await refreshStatus(false, true);
+          renderAll();
+        }
+      } catch (e) { toast(e.message, "err"); }
+      finally { setBusy(false); }
+    };
+    $("#btnSafeResetLayer").onclick = () => runSafeReset("layer");
+    $("#btnSafeResetProfile").onclick = () => runSafeReset("profile");
   }
 
   function handleLiveEvent(evt) {

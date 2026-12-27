@@ -4,20 +4,20 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMMK 3 HE Studio</title>
-  <meta name="description" content="WebHID configurator and native Windows HID tool for Glorious GMMK 3 HE and PRO HE Wired ANSI keyboards (100%, 75%, 65%)." />
+  <meta name="description" content="WebHID configurator and native Windows HID tool for Glorious GMMK 3 HE and PRO HE keyboards (100%, 75%, 65% ANSI &amp; ISO, Wired &amp; Wireless 2.4 GHz)." />
   <meta name="theme-color" content="#0b0d12" />
   <meta property="og:title" content="GMMK 3 HE Studio" />
-  <meta property="og:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE Wired ANSI (100%, 75%, 65%): actuation, Rapid Trigger, all 19 RGB effects, Badge LED, keybindings, and DKS." />
+  <meta property="og:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE (100%, 75%, 65% ANSI &amp; ISO, Wired &amp; Wireless): actuation, Rapid Trigger, RGB, Badge LED, knob, macros, and DKS." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://patr0nu5.github.io/gmmk3-he-studio/" />
   <meta property="og:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="GMMK 3 HE Studio" />
-  <meta name="twitter:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE Wired ANSI keyboards." />
+  <meta name="twitter:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE keyboards." />
   <meta name="twitter:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=1.3.4" />
+  <link rel="stylesheet" href="styles.css?v=1.4.0" />
 </head>
 <body>
   <header class="topbar">
@@ -46,8 +46,9 @@
     </div>
 
     <div class="top-actions">
+      <button class="btn btn-primary btn-sm btn-dirty" id="btnSaveAllDirty" hidden title="Flash all unsaved tabs for the current profile and layer">Save All</button>
       <button class="btn btn-primary btn-sm" id="btnWebHidConnect" hidden>Connect Keyboard</button>
-      <button class="btn btn-ghost btn-sm" id="btnReadFlash" title="Sync active slot, lighting, mode, and polling rate from keyboard flash">Read Flash</button>
+      <button class="btn btn-ghost btn-sm" id="btnReadFlash" title="Sync active slot, lighting, mode, sleep timer, and battery from keyboard flash">Read Flash</button>
       <div class="menu-wrap">
         <button class="btn btn-ghost btn-sm" id="btnMoreMenu" aria-haspopup="true" aria-expanded="false">Tools &#9662;</button>
         <div class="dropdown-menu" id="moreMenu" hidden>
@@ -62,11 +63,19 @@
           <button class="menu-item" id="btnResetLocalProfiles">Reset Local Profiles</button>
           <div class="menu-sep"></div>
           <div class="menu-layout-row">
-            <span class="menu-sublabel">Layout</span>
+            <span class="menu-sublabel">ANSI</span>
             <div class="seg-group">
               <button class="seg-btn active" data-layout="100">100%</button>
               <button class="seg-btn" data-layout="75">75%</button>
               <button class="seg-btn" data-layout="65">65%</button>
+            </div>
+          </div>
+          <div class="menu-layout-row">
+            <span class="menu-sublabel">ISO</span>
+            <div class="seg-group">
+              <button class="seg-btn" data-layout="100-iso">100%</button>
+              <button class="seg-btn" data-layout="75-iso">75%</button>
+              <button class="seg-btn" data-layout="65-iso">65%</button>
             </div>
           </div>
           <div class="menu-sep"></div>
@@ -85,6 +94,7 @@
     <button class="tab-btn" data-tab="keybindings">Keybindings</button>
     <button class="tab-btn" data-tab="performance">Performance</button>
     <div class="tabs-spacer"></div>
+    <span class="flash-pill mono" id="batteryBadge" hidden title="Wireless battery status">BAT --%</span>
     <span class="flash-pill mono" id="flashStatusPill" title="Onboard flash sync state">Reading flash...</span>
   </nav>
 
@@ -317,6 +327,7 @@
                 <option value="modtap">Mod-Tap (Tap / Hold)</option>
                 <option value="toggle">Toggle (Latch)</option>
                 <option value="dks">Dynamic Keystroke (DKS)</option>
+                <option value="macro">Onboard Macro</option>
               </select>
             </div>
 
@@ -369,6 +380,22 @@
                   <div class="row-gap"><select id="dksS1R" class="key-select-opt"></select><label class="chk"><input type="checkbox" id="dksS1RC" /> Hold</label></div>
                 </div>
               </div>
+            </div>
+
+            <div id="kbSection-macro" class="sub-fields" hidden>
+              <div class="field">
+                <label>Macro Slot</label>
+                <select id="kbMacroSlot"></select>
+              </div>
+              <div class="field">
+                <label>Playback Mode</label>
+                <select id="kbMacroMode">
+                  <option value="NoRepeat">Play Once (or N repeats)</option>
+                  <option value="RepeatWhileHolding">Repeat While Held</option>
+                  <option value="Toggle">Toggle (Press to Start / Stop)</option>
+                </select>
+              </div>
+              <p class="hint" id="kbMacroEmptyHint" hidden>Create a macro in the Onboard Macros card below first.</p>
             </div>
 
             <div class="btn-row">
@@ -426,10 +453,64 @@
           </div>
         </div>
 
+        <div class="card" id="cardMacros">
+          <div class="card-head">
+            <h2>Onboard Macros</h2>
+            <div class="head-right">
+              <span class="mono badge-pill" id="macroCountBadge">0 / 16</span>
+              <button class="btn btn-secondary btn-xs" id="btnMacroNew">+ New</button>
+            </div>
+          </div>
+          <p class="hint">Stored in keyboard flash (no background app needed). Record live or edit steps and exact ms delays below.</p>
+          <div id="macroPickerRow" class="macro-picker-row" hidden>
+            <select id="macroSelect"></select>
+            <button class="btn btn-danger-ghost btn-xs" id="btnMacroDelete">Delete</button>
+          </div>
+          <div id="macroEditorBody" class="sub-fields" hidden>
+            <div class="field">
+              <label>Macro Name</label>
+              <input type="text" id="macroName" class="text-input" maxlength="32" placeholder="Macro 1" />
+            </div>
+            <div class="macro-meta-row">
+              <div class="field">
+                <label>Default Mode</label>
+                <select id="macroMode">
+                  <option value="NoRepeat">Play Once</option>
+                  <option value="RepeatWhileHolding">While Held</option>
+                  <option value="Toggle">Toggle</option>
+                </select>
+              </div>
+              <div class="field" id="macroRepeatWrap">
+                <label>Repeats</label>
+                <input type="number" id="macroRepeatCount" class="text-input mono" min="1" max="255" value="1" />
+              </div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-xs" id="btnMacroRecord">Record Keys</button>
+              <button class="btn btn-ghost btn-xs" id="btnMacroClearSteps">Clear Steps</button>
+              <span class="mono muted small-txt" id="macroByteBudget">0 / 280 B</span>
+            </div>
+            <div class="macro-add-row">
+              <select id="macroAddKey" class="macro-key-select"></select>
+              <select id="macroAddKind">
+                <option value="tap">Tap</option>
+                <option value="down">Down</option>
+                <option value="up">Up</option>
+              </select>
+              <input type="number" id="macroAddDelay" class="text-input mono" min="1" max="65535" value="25" title="Delay after event (ms)" />
+              <button class="btn btn-secondary btn-xs" id="btnMacroAddStep">+</button>
+            </div>
+            <div class="macro-events-list" id="macroEventsList"></div>
+          </div>
+        </div>
+
         <div class="card">
           <div class="card-head">
             <h2>Active Bindings</h2>
-            <span class="mono badge-pill" id="kbTotalBadge">0</span>
+            <div class="head-right">
+              <button class="btn btn-ghost btn-xs" id="btnMacPreset" title="Swap Left Alt and Left Win/Cmd on this layer">Mac Swap</button>
+              <span class="mono badge-pill" id="kbTotalBadge">0</span>
+            </div>
           </div>
           <div class="bindings-list" id="bindingsList"></div>
         </div>
@@ -586,6 +667,48 @@
             <button class="btn btn-danger-ghost btn-sm" id="btnApplyPolling">Apply Polling</button>
           </div>
         </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Sleep Timer &amp; Mode</h2>
+            <span class="mono badge-pill" id="sleepFlashBadge">Off</span>
+          </div>
+          <div class="field row-between">
+            <label>Idle Sleep / Standby</label>
+            <label class="switch">
+              <input type="checkbox" id="perfSleepEnabled" />
+              <span class="switch-track"></span>
+            </label>
+          </div>
+          <div class="field" id="perfSleepMinsRow">
+            <div class="row-between"><label>Idle Timeout</label><span class="mono" id="lblSleepMins">5 min</span></div>
+            <input type="range" id="perfSleepMins" min="1" max="60" step="1" value="5" />
+          </div>
+          <button class="btn btn-secondary btn-sm btn-full" id="btnApplySleep">Apply Sleep Timer</button>
+          <div class="field" style="margin-top:8px">
+            <label>Firmware Actuation Mode (0x1D)</label>
+            <div class="row-gap">
+              <select id="perfActMode">
+                <option value="3">Custom (Studio Settings)</option>
+                <option value="0">Comfort (Built-in)</option>
+                <option value="1">Sensitive (Built-in)</option>
+                <option value="2">Game (Built-in)</option>
+              </select>
+              <button class="btn btn-secondary btn-xs" id="btnApplyActMode">Apply</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>Safe Hardware Reset</h2>
+          </div>
+          <p class="hint">Restores 2.0 mm global actuation, native keybindings, and stock Knob defaults using paced writes (avoids Glorious CORE's freeze-on-reset bug).</p>
+          <div class="btn-row">
+            <button class="btn btn-danger-ghost btn-sm" id="btnSafeResetLayer">Reset Layer</button>
+            <button class="btn btn-danger-ghost btn-sm" id="btnSafeResetProfile">Reset Profile</button>
+          </div>
+        </div>
       </div>
     </aside>
   </main>
@@ -659,9 +782,9 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="keyboard-layout.js?v=1.3.4"></script>
-  <script src="protocol.js?v=1.3.4"></script>
-  <script src="webhid-backend.js?v=1.3.4"></script>
-  <script src="app.js?v=1.3.4"></script>
+  <script src="keyboard-layout.js?v=1.4.0"></script>
+  <script src="protocol.js?v=1.4.0"></script>
+  <script src="webhid-backend.js?v=1.4.0"></script>
+  <script src="app.js?v=1.4.0"></script>
 </body>
 </html>

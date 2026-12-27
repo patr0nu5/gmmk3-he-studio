@@ -12,8 +12,19 @@ public static class CoreImporter
 
     public static string DefaultProfilesPath => Path.Combine(DefaultDatastoreDir, "DeviceProfiles.json");
     public static string DefaultDevicesPath => Path.Combine(DefaultDatastoreDir, "Devices.json");
+    public static string DefaultMacrosPath => Path.Combine(DefaultDatastoreDir, "Macros.json");
 
     public static bool IsLocalDatastoreAvailable() => File.Exists(DefaultProfilesPath);
+
+    public static bool LooksLikeCoreMacrosJson(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        if (!root.TryGetProperty("macros", out var macros) || macros.ValueKind != JsonValueKind.Array)
+            return false;
+        if (root.TryGetProperty("schemaVersion", out _) || root.TryGetProperty("profiles", out _))
+            return false;
+        return true;
+    }
 
     public static bool LooksLikeCoreProfilesJson(JsonElement root)
     {
@@ -48,10 +59,36 @@ public static class CoreImporter
 
         string profilesJson = File.ReadAllText(DefaultProfilesPath);
         string? devicesJson = File.Exists(DefaultDevicesPath) ? File.ReadAllText(DefaultDevicesPath) : null;
-        return ImportFromJson(profilesJson, devicesJson);
+        string? macrosJson = File.Exists(DefaultMacrosPath) ? File.ReadAllText(DefaultMacrosPath) : null;
+        return ImportFromJson(profilesJson, devicesJson, macrosJson);
     }
 
-    public static CoreImportResultDto ImportFromJson(string profilesJson, string? devicesJson = null)
+    public static CoreImportResultDto ImportMacrosIntoData(string macrosJson, StudioData target)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(macrosJson);
+            if (!LooksLikeCoreMacrosJson(doc.RootElement))
+            {
+                return new CoreImportResultDto { Success = false, Message = "JSON is not a Glorious CORE Macros.json file." };
+            }
+            var (macros, _) = ParseCoreMacros(doc.RootElement);
+            target.Macros = macros;
+            Protocol.SanitizeStudioData(target);
+            return new CoreImportResultDto
+            {
+                Success = true,
+                Data = target,
+                Message = $"Imported {target.Macros.Count} macro(s) from Glorious CORE Macros.json."
+            };
+        }
+        catch (Exception ex)
+        {
+            return new CoreImportResultDto { Success = false, Message = $"CORE macro import failed: {ex.Message}" };
+        }
+    }
+
+    public static CoreImportResultDto ImportFromJson(string profilesJson, string? devicesJson = null, string? macrosJson = null)
     {
         try
         {
@@ -143,6 +180,21 @@ public static class CoreImporter
             }
 
             var data = ProfileStore.CreateDefaultData();
+            var macroIdToInfo = new Dictionary<string, (int Slot, string Mode)>(StringComparer.Ordinal);
+            if (!string.IsNullOrWhiteSpace(macrosJson))
+            {
+                try
+                {
+                    using var mDoc = JsonDocument.Parse(macrosJson);
+                    if (LooksLikeCoreMacrosJson(mDoc.RootElement))
+                    {
+                        var (macros, idMap) = ParseCoreMacros(mDoc.RootElement);
+                        data.Macros = macros;
+                        macroIdToInfo = idMap;
+                    }
+                }
+                catch { }
+            }
             int perKeyActCount = 0;
             int perKeyLedCount = 0;
             int bindingsCount = 0;
@@ -184,9 +236,9 @@ public static class CoreImporter
                         foreach (var item in ledList.EnumerateArray())
                         {
                             if (item.ValueKind != JsonValueKind.Object) continue;
-                            string? keyId = GetString(item, "keyIdentifier");
+                            string? keyId = NormalizeCorePhysicalKey(GetString(item, "keyIdentifier"));
                             if (string.IsNullOrWhiteSpace(keyId)) continue;
-                            if (keyId != "Badge" && keyId != "Sidelight" && !Protocol.PhysicalKeyMap.ContainsKey(keyId))
+                            if (keyId != "Badge" && keyId != "Sidelight" && !Protocol.IsKnownPhysicalKey(keyId))
                                 continue;
 
                             dst.PerKeyLighting.Keys.Add(new PerKeyLedEntry
@@ -249,8 +301,8 @@ public static class CoreImporter
                                 foreach (var item in perKeyArr.EnumerateArray())
                                 {
                                     if (item.ValueKind != JsonValueKind.Object) continue;
-                                    string? keyId = GetString(item, "keyIdentifier");
-                                    if (string.IsNullOrWhiteSpace(keyId) || !Protocol.PhysicalKeyMap.ContainsKey(keyId))
+                                    string? keyId = NormalizeCorePhysicalKey(GetString(item, "keyIdentifier"));
+                                    if (string.IsNullOrWhiteSpace(keyId) || !Protocol.IsKnownPhysicalKey(keyId))
                                         continue;
 
                                     dstLayer.Actuation.PerKey.Add(new PerKeyActuationConfig
@@ -269,7 +321,7 @@ public static class CoreImporter
                             {
                                 foreach (var item in mtArr.EnumerateArray())
                                 {
-                                    string? trigger = GetString(item, "triggerKeyIdentifier");
+                                    string? trigger = NormalizeCorePhysicalKey(GetString(item, "triggerKeyIdentifier"));
                                     string? tap = NormalizeCoreOutputKey(ExtractKeyIdentifier(item, "tapAction"));
                                     string? hold = NormalizeCoreOutputKey(ExtractKeyIdentifier(item, "holdAction")) ?? trigger;
                                     if (IsValidTriggerAndTarget(trigger, tap) && Protocol.IsValidOutputKey(hold))
@@ -290,7 +342,7 @@ public static class CoreImporter
                             {
                                 foreach (var item in tgArr.EnumerateArray())
                                 {
-                                    string? trigger = GetString(item, "triggerKeyIdentifier");
+                                    string? trigger = NormalizeCorePhysicalKey(GetString(item, "triggerKeyIdentifier"));
                                     string? action = NormalizeCoreOutputKey(ExtractKeyIdentifier(item, "toggleAction"));
                                     if (IsValidTriggerAndTarget(trigger, action) && Protocol.HidKeyCodeMap.ContainsKey(trigger!))
                                     {
@@ -309,8 +361,8 @@ public static class CoreImporter
                             {
                                 foreach (var item in dksArr.EnumerateArray())
                                 {
-                                    string? trigger = GetString(item, "triggerKeyIdentifier");
-                                    if (string.IsNullOrWhiteSpace(trigger) || !Protocol.PhysicalKeyMap.ContainsKey(trigger))
+                                    string? trigger = NormalizeCorePhysicalKey(GetString(item, "triggerKeyIdentifier"));
+                                    if (string.IsNullOrWhiteSpace(trigger) || !Protocol.IsKnownPhysicalKey(trigger))
                                         continue;
                                     if (!item.TryGetProperty("keys", out var keysObj) || keysObj.ValueKind != JsonValueKind.Object)
                                         continue;
@@ -341,7 +393,7 @@ public static class CoreImporter
                         {
                             foreach (var item in boundArr.EnumerateArray())
                             {
-                                string? source = GetString(item, "componentIdentifier");
+                                string? source = NormalizeCorePhysicalKey(GetString(item, "componentIdentifier"));
                                 if (string.IsNullOrWhiteSpace(source)) continue;
                                 if (!item.TryGetProperty("target", out var tgt) || tgt.ValueKind != JsonValueKind.Object)
                                     continue;
@@ -357,8 +409,23 @@ public static class CoreImporter
                                     }
                                     continue;
                                 }
-                                if (!Protocol.PhysicalKeyMap.ContainsKey(source) && !Protocol.IsRotaryKey(source))
+                                if (!Protocol.IsKnownPhysicalKey(source) && !Protocol.IsRotaryKey(source))
                                     continue;
+                                if (string.Equals(GetString(tgt, "bindingType"), "Macro", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    string? mId = GetString(tgt, "macroId");
+                                    if (!string.IsNullOrEmpty(mId) && macroIdToInfo.TryGetValue(mId, out var mInfo))
+                                    {
+                                        dstLayer.Keybindings.Macros.Add(new MacroBinding
+                                        {
+                                            TriggerKey = source,
+                                            MacroSlot = mInfo.Slot,
+                                            Mode = mInfo.Mode
+                                        });
+                                        bindingsCount++;
+                                    }
+                                    continue;
+                                }
                                 string? targetKey = NormalizeCoreOutputKey(GetString(tgt, "keyIdentifier") ?? GetString(tgt, "key") ?? GetString(tgt, "bindingValue"));
                                 if (string.IsNullOrWhiteSpace(targetKey) || !Protocol.IsValidOutputKey(targetKey))
                                     continue;
@@ -385,7 +452,7 @@ public static class CoreImporter
                 PerKeyLedCount = perKeyLedCount,
                 KeybindingsCount = bindingsCount,
                 Data = data,
-                Message = $"Imported {selectedProfiles.Count} profile(s) from Glorious CORE ({perKeyActCount} per-key actuation, {perKeyLedCount} per-key LED, {bindingsCount} binding(s))."
+                Message = $"Imported {selectedProfiles.Count} profile(s) from Glorious CORE ({perKeyActCount} per-key actuation, {perKeyLedCount} per-key LED, {bindingsCount} binding(s), {data.Macros.Count} macro(s))."
             };
         }
         catch (Exception ex)
@@ -398,11 +465,95 @@ public static class CoreImporter
         }
     }
 
+    private static string? NormalizeCorePhysicalKey(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return raw switch
+        {
+            "BackslashLeft" => "IntlBackslash",
+            "Hashtag" => "IntlHash",
+            "Return" => "Enter",
+            "Menu" => "ContextMenu",
+            "Custom_Fnkey" => "Fn",
+            _ => raw
+        };
+    }
+
+    private static (List<MacroDefinition> Macros, Dictionary<string, (int Slot, string Mode)> IdMap) ParseCoreMacros(JsonElement root)
+    {
+        var macros = new List<MacroDefinition>();
+        var idMap = new Dictionary<string, (int Slot, string Mode)>(StringComparer.Ordinal);
+        if (!root.TryGetProperty("macros", out var arr) || arr.ValueKind != JsonValueKind.Array)
+            return (macros, idMap);
+
+        int nextSlot = 1;
+        foreach (var item in arr.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object || macros.Count >= 16) continue;
+            int rawSlot = GetInt(item, "value", nextSlot);
+            int slot = Math.Clamp(rawSlot, 1, 16);
+            if (macros.Any(x => x.Slot == slot))
+            {
+                slot = Enumerable.Range(1, 16).FirstOrDefault(s => macros.All(x => x.Slot != s));
+                if (slot == 0) continue;
+            }
+            nextSlot = Math.Min(16, slot + 1);
+
+            string name = GetString(item, "name") ?? $"CORE Macro {slot}";
+            string rawMode = GetString(item, "mode") ?? "NoRepeat";
+            string mode = rawMode switch
+            {
+                "Toggle" => "Toggle",
+                "RepeatWhileHolding" => "RepeatWhileHolding",
+                _ => "NoRepeat"
+            };
+
+            var rawPoints = new List<(string Key, int Time, bool Press)>();
+            if (item.TryGetProperty("schedule", out var sched) && sched.ValueKind == JsonValueKind.Object &&
+                sched.TryGetProperty("entries", out var entries) && entries.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var entry in entries.EnumerateArray())
+                {
+                    if (entry.ValueKind != JsonValueKind.Object) continue;
+                    if (!entry.TryGetProperty("actions", out var actions) || actions.ValueKind != JsonValueKind.Array) continue;
+                    foreach (var act in actions.EnumerateArray())
+                    {
+                        if (act.ValueKind != JsonValueKind.Object) continue;
+                        string? k = NormalizeCoreOutputKey(NormalizeCorePhysicalKey(GetString(act, "inputName")));
+                        if (string.IsNullOrEmpty(k) || !Protocol.HidKeyCodeMap.ContainsKey(k) || k == "None") continue;
+                        int start = Math.Max(0, GetInt(act, "startTime", 0));
+                        int end = Math.Max(start + 10, GetInt(act, "endTime", start + 20));
+                        rawPoints.Add((k, start, true));
+                        rawPoints.Add((k, end, false));
+                    }
+                }
+            }
+
+            rawPoints.Sort((a, b) => a.Time.CompareTo(b.Time));
+            var events = new List<MacroEvent>();
+            for (int i = 0; i < rawPoints.Count; i++)
+            {
+                int delay = i + 1 < rawPoints.Count ? Math.Max(1, rawPoints[i + 1].Time - rawPoints[i].Time) : 10;
+                events.Add(new MacroEvent { Key = rawPoints[i].Key, Press = rawPoints[i].Press, DelayMs = Math.Clamp(delay, 1, 65535) });
+            }
+
+            if (events.Count == 0) continue;
+            macros.Add(new MacroDefinition { Slot = slot, Name = name, Mode = mode, RepeatCount = 1, Events = events });
+            string? id = GetString(item, "id");
+            if (!string.IsNullOrEmpty(id)) idMap[id] = (slot, mode);
+        }
+
+        return (macros, idMap);
+    }
+
     private static string? NormalizeCoreOutputKey(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw)) return null;
         return raw switch
         {
+            "BackslashLeft" => "IntlBackslash",
+            "Hashtag" => "IntlHash",
+            "Return" => "Enter",
             "Multimedia_Fun_0" or "OpenMediaPlayer" => "MediaPlayer",
             "Multimedia_Fun_1" or "PlayPause" => "MediaPlayPause",
             "Multimedia_Fun_4" or "Stop" => "MediaStop",
@@ -446,7 +597,7 @@ public static class CoreImporter
 
     private static bool IsValidTriggerAndTarget(string? trigger, string? target) =>
         !string.IsNullOrWhiteSpace(trigger) &&
-        Protocol.PhysicalKeyMap.ContainsKey(trigger) &&
+        Protocol.IsKnownPhysicalKey(trigger) &&
         Protocol.IsValidOutputKey(target);
 
     private static DksPointAction? ReadDksPoint(JsonElement keysObj, string slot)

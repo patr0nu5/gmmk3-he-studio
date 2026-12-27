@@ -216,7 +216,7 @@ for (let id = 0; id <= 18; id++) {
 }
 
 {
-  assertEq(18, P.SUPPORTED_DEVICES.length, "18 supported VID:PIDs");
+  assertEq(66, P.SUPPORTED_DEVICES.length, "66 supported VID:PIDs");
   assertEq(104, Object.keys(P.PHYSICAL_KEY_MAP_100).length, "100% 104 keys");
   assertEq(80, Object.keys(P.PHYSICAL_KEY_MAP_75).length, "75% 80 keys");
   assertEq(65, Object.keys(P.PHYSICAL_KEY_MAP_65).length, "65% 65 keys");
@@ -272,6 +272,8 @@ for (let id = 0; id <= 18; id++) {
         buf[0] = 0x88; buf[1] = 7; buf[2] = 10; buf[3] = 19; buf[4] = 9; buf[5] = 0xFF; buf[6] = 0xFF; buf[7] = 0xFF;
       } else if (lastFeatureCmd === 0x9D) {
         buf[0] = 0x9D; buf[1] = 3;
+      } else if (lastFeatureCmd === 0x92) {
+        buf[0] = 0x92; buf[9] = 0x2C; buf[10] = 0x01;
       }
       return new DataView(buf.buffer);
     }
@@ -305,7 +307,7 @@ for (let id = 0; id <= 18; id++) {
       hid: {
         getDevices: async () => [mockFeatDev, mockInDev],
         requestDevice: async (opts) => {
-          if (opts && Array.isArray(opts.filters) && opts.filters.some(f => f.vendorId === 0x342D && f.productId === undefined)) {
+          if (opts && Array.isArray(opts.filters) && opts.filters.some(f => f.vendorId === 0x342D && f.usagePage === undefined)) {
             return [mockProbeDev];
           }
           return [mockFeatDev];
@@ -466,6 +468,68 @@ for (let id = 0; id <= 18; id++) {
     assertEq(1, syncRes.data.activeProfileIndex, "WebHID sync updates activeProfileIndex in data");
     assertEq(2, syncRes.data.profiles[1].activeLayerIndex, "WebHID sync updates activeLayerIndex in data");
     assertEq("#22AAFF", syncRes.data.profiles[1].baseLighting.color, "WebHID sync updates profile baseLighting color");
+    assertEq(true, syncRes.status.flashState.sleepTimer && syncRes.status.flashState.sleepTimer.enabled, "WebHID sync reads 0x92 sleep timer enabled");
+    assertEq(5, syncRes.status.flashState.sleepTimer && syncRes.status.flashState.sleepTimer.idleMinutes, "WebHID sync reads 0x92 sleep timer 5m");
+    assertEq(5, syncRes.data.sleepTimer && syncRes.data.sleepTimer.idleMinutes, "WebHID sync saves sleep timer to data");
+
+    assertEq(66, P.SUPPORTED_DEVICES.length, "JS has all 66 supported VID:PIDs across 18 models");
+    const iso100 = P.getPhysicalKeyMap("100-iso");
+    assertEq(10, iso100.IntlBackslash, "JS ISO 100 IntlBackslash=10");
+    assertEq(81, iso100.IntlHash, "JS ISO 100 IntlHash=81");
+    assertEq(80, iso100.Enter, "JS ISO 100 Enter=80");
+    assertEq(undefined, iso100.Backslash, "JS ISO 100 omits ANSI Backslash");
+    const batParsed = P.parseBatteryStateResponse("USB", new Uint8Array([0, 131, 91, 1]));
+    assertEq(91, batParsed && batParsed.percent, "JS battery USB percent=91");
+    assertEq("charging", batParsed && batParsed.state, "JS battery USB state=charging");
+    const batRec = P.parseBatteryStateResponse("Receiver", new Uint8Array([247, 48, 0, 0]));
+    assertEq(48, batRec && batRec.percent, "JS battery Receiver percent=48");
+    assertEq(null, P.parseBatteryStateResponse("Receiver", new Uint8Array([0, 0, 0, 0])), "JS battery Receiver rejects non-0xF7 report");
+
+    sentReports.length = 0;
+    const perfRes = await backend.send("POST", "/api/apply/performance", {
+      profileIndex: 0, layerIndex: 0, applySleepTimer: true, sleepEnabled: true, sleepIdleMinutes: 15, applyActuationMode: true, actuationModeCode: 2
+    });
+    assertEq(true, perfRes.success, "WebHID apply sleep + actuation mode succeeds");
+    assertEq(18, sentReports[0][0], "WebHID sleep sends 0x12");
+    assertEq(900, sentReports[0][16] | (sentReports[0][17] << 8), "WebHID sleep 15m=900s at USB offset");
+    assertEq(29, sentReports[1][0], "WebHID actuation mode sends 0x1D");
+    assertEq(2, sentReports[1][1], "WebHID actuation mode Game=2");
+
+    const macData = P.createDefaultStudioData();
+    macData.macros = [{
+      slot: 1,
+      name: "Combo",
+      mode: "Toggle",
+      repeatCount: 1,
+      events: [
+        { key: "KeyG", press: true, delayMs: 30 },
+        { key: "KeyG", press: false, delayMs: 250 }
+      ]
+    }];
+    macData.profiles[0].layers[0].keybindings.macros = [{ triggerKey: "F1", macroSlot: 1, mode: "Toggle" }];
+    sentReports.length = 0;
+    const macApply = await backend.send("POST", "/api/apply/keybindings", macData);
+    assertEq(true, macApply.success, "WebHID macro upload + bind succeeds");
+    assertEq(22, sentReports[0][0], "WebHID macro page sends 0x16");
+    assertEq(1, sentReports[0][1], "WebHID macro page slot=1");
+    assertEq(1, sentReports[0][4], "WebHID macro page isLast=1");
+    assertEq(19, sentReports[1][0], "WebHID macro bind sends 0x13");
+    assertEq(9, sentReports[1][8], "WebHID macro bind keycode b0=9");
+    assertEq(1, sentReports[1][9], "WebHID macro bind Toggle=1");
+    assertEq(1, sentReports[1][10], "WebHID macro bind slot=1");
+
+    sentReports.length = 0;
+    const safeRst = await backend.send("POST", "/api/hardware/reset", { profileIndex: 0, layerIndex: 0, scope: "layer" });
+    assertEq(true, safeRst.success, "WebHID safe layer reset succeeds");
+    assertEq(false, sentReports.some(r => r[0] === 2), "Safe reset never sends freezing 0x02 opcode");
+    assertEq(true, sentReports.some(r => r[0] === 26 && r[5] === 1), "Safe reset restores global actuation 0x1A");
+    assertEq(true, sentReports.some(r => r[0] === 19 && r[2] === 12), "Safe reset restores bound F1 keystroke");
+
+    const macImp = await backend.send("POST", "/api/import", {
+      macros: [{ id: "cm1", value: 2, name: "CoreM", mode: "NoRepeat", schedule: { entries: [{ actions: [{ inputName: "KeyX", startTime: 0, endTime: 30 }] }] } }]
+    });
+    assertEq(1, macImp.macros.length, "WebHID standalone CORE Macros.json import");
+    assertEq("CoreM", macImp.macros[0].name, "WebHID imported CORE macro name");
 
     receivedEvents.length = 0;
     for (const fn of hidEvents.disconnect) fn({ device: mockFeatDev });

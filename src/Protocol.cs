@@ -1,6 +1,12 @@
 namespace Gmmk3HeStudio;
 
-public sealed record SupportedDeviceSpec(ushort Vid, ushort Pid, string Name, string Layout)
+public sealed record SupportedDeviceSpec(
+    ushort Vid,
+    ushort Pid,
+    string Name,
+    string Layout,
+    bool Wireless = false,
+    string Connection = "USB")
 {
     public string Filter => $"VID_{Vid:X4}&PID_{Pid:X4}";
 }
@@ -15,18 +21,68 @@ public static class Protocol
         new(0x342D, 0xE3DC, "GMMK 3 PRO HE 100 Wired ANSI", "100"),
         new(0x3794, 0xB312, "GMMK 3 PRO HE 100 Wired ANSI (Rev 2)", "100"),
         new(0x3794, 0xB302, "GMMK 3 PRO HE 100 Wired ANSI (Rev 3)", "100"),
+        new(0x342D, 0xE3F4, "GMMK 3 HE 100 Wired ISO", "100-iso"),
+        new(0x3794, 0xB33B, "GMMK 3 HE 100 Wired ISO (Rev 2)", "100-iso"),
+        new(0x3794, 0xB328, "GMMK 3 HE 100 Wired ISO (Rev 3)", "100-iso"),
+        new(0x342D, 0xE3F1, "GMMK 3 PRO HE 100 Wired ISO", "100-iso"),
+        new(0x3794, 0xB332, "GMMK 3 PRO HE 100 Wired ISO (Rev 2)", "100-iso"),
+        new(0x3794, 0xB322, "GMMK 3 PRO HE 100 Wired ISO (Rev 3)", "100-iso"),
+        new(0x342D, 0xE3D9, "GMMK 3 PRO HE 100 Wireless ANSI", "100", true, "USB"),
+        new(0x3794, 0xB317, "GMMK 3 PRO HE 100 Wireless ANSI (Rev 2)", "100", true, "USB"),
+        new(0x3794, 0xB305, "GMMK 3 PRO HE 100 Wireless ANSI (Rev 3)", "100", true, "USB"),
+        new(0x342D, 0xE3E2, "GMMK 3 PRO HE 100 Wireless ANSI (2.4 GHz)", "100", true, "Receiver"),
+        new(0x3794, 0xB318, "GMMK 3 PRO HE 100 Wireless ANSI (2.4 GHz Rev 2)", "100", true, "Receiver"),
+        new(0x342D, 0xE3EE, "GMMK 3 PRO HE 100 Wireless ISO", "100-iso", true, "USB"),
+        new(0x3794, 0xB337, "GMMK 3 PRO HE 100 Wireless ISO (Rev 2)", "100-iso", true, "USB"),
+        new(0x3794, 0xB325, "GMMK 3 PRO HE 100 Wireless ISO (Rev 3)", "100-iso", true, "USB"),
+        new(0x342D, 0xE3F7, "GMMK 3 PRO HE 100 Wireless ISO (2.4 GHz)", "100-iso", true, "Receiver"),
+        new(0x3794, 0xB338, "GMMK 3 PRO HE 100 Wireless ISO (2.4 GHz Rev 2)", "100-iso", true, "Receiver"),
+
         new(0x342D, 0xE3DE, "GMMK 3 HE 75 Wired ANSI", "75"),
         new(0x3794, 0xB31A, "GMMK 3 HE 75 Wired ANSI (Rev 2)", "75"),
         new(0x3794, 0xB307, "GMMK 3 HE 75 Wired ANSI (Rev 3)", "75"),
         new(0x342D, 0xE3DB, "GMMK 3 PRO HE 75 Wired ANSI", "75"),
         new(0x3794, 0xB311, "GMMK 3 PRO HE 75 Wired ANSI (Rev 2)", "75"),
         new(0x3794, 0xB301, "GMMK 3 PRO HE 75 Wired ANSI (Rev 3)", "75"),
+        new(0x342D, 0xE3F3, "GMMK 3 HE 75 Wired ISO", "75-iso"),
+        new(0x3794, 0xB33A, "GMMK 3 HE 75 Wired ISO (Rev 2)", "75-iso"),
+        new(0x3794, 0xB327, "GMMK 3 HE 75 Wired ISO (Rev 3)", "75-iso"),
+        new(0x342D, 0xE3F0, "GMMK 3 PRO HE 75 Wired ISO", "75-iso"),
+        new(0x3794, 0xB331, "GMMK 3 PRO HE 75 Wired ISO (Rev 2)", "75-iso"),
+        new(0x3794, 0xB321, "GMMK 3 PRO HE 75 Wired ISO (Rev 3)", "75-iso"),
+        new(0x342D, 0xE3D8, "GMMK 3 PRO HE 75 Wireless ANSI", "75", true, "USB"),
+        new(0x3794, 0xB315, "GMMK 3 PRO HE 75 Wireless ANSI (Rev 2)", "75", true, "USB"),
+        new(0x3794, 0xB304, "GMMK 3 PRO HE 75 Wireless ANSI (Rev 3)", "75", true, "USB"),
+        new(0x342D, 0xE3E1, "GMMK 3 PRO HE 75 Wireless ANSI (2.4 GHz)", "75", true, "Receiver"),
+        new(0x3794, 0xB316, "GMMK 3 PRO HE 75 Wireless ANSI (2.4 GHz Rev 2)", "75", true, "Receiver"),
+        new(0x342D, 0xE3ED, "GMMK 3 PRO HE 75 Wireless ISO", "75-iso", true, "USB"),
+        new(0x3794, 0xB335, "GMMK 3 PRO HE 75 Wireless ISO (Rev 2)", "75-iso", true, "USB"),
+        new(0x3794, 0xB324, "GMMK 3 PRO HE 75 Wireless ISO (Rev 3)", "75-iso", true, "USB"),
+        new(0x342D, 0xE3F6, "GMMK 3 PRO HE 75 Wireless ISO (2.4 GHz)", "75-iso", true, "Receiver"),
+        new(0x3794, 0xB336, "GMMK 3 PRO HE 75 Wireless ISO (2.4 GHz Rev 2)", "75-iso", true, "Receiver"),
+
         new(0x342D, 0xE3DD, "GMMK 3 HE 65 Wired ANSI", "65"),
         new(0x3794, 0xB319, "GMMK 3 HE 65 Wired ANSI (Rev 2)", "65"),
         new(0x3794, 0xB306, "GMMK 3 HE 65 Wired ANSI (Rev 3)", "65"),
         new(0x342D, 0xE3DA, "GMMK 3 PRO HE 65 Wired ANSI", "65"),
         new(0x3794, 0xB310, "GMMK 3 PRO HE 65 Wired ANSI (Rev 2)", "65"),
-        new(0x3794, 0xB300, "GMMK 3 PRO HE 65 Wired ANSI (Rev 3)", "65")
+        new(0x3794, 0xB300, "GMMK 3 PRO HE 65 Wired ANSI (Rev 3)", "65"),
+        new(0x342D, 0xE3F2, "GMMK 3 HE 65 Wired ISO", "65-iso"),
+        new(0x3794, 0xB339, "GMMK 3 HE 65 Wired ISO (Rev 2)", "65-iso"),
+        new(0x3794, 0xB326, "GMMK 3 HE 65 Wired ISO (Rev 3)", "65-iso"),
+        new(0x342D, 0xE3EF, "GMMK 3 PRO HE 65 Wired ISO", "65-iso"),
+        new(0x3794, 0xB330, "GMMK 3 PRO HE 65 Wired ISO (Rev 2)", "65-iso"),
+        new(0x3794, 0xB320, "GMMK 3 PRO HE 65 Wired ISO (Rev 3)", "65-iso"),
+        new(0x342D, 0xE3D7, "GMMK 3 PRO HE 65 Wireless ANSI", "65", true, "USB"),
+        new(0x3794, 0xB313, "GMMK 3 PRO HE 65 Wireless ANSI (Rev 2)", "65", true, "USB"),
+        new(0x3794, 0xB303, "GMMK 3 PRO HE 65 Wireless ANSI (Rev 3)", "65", true, "USB"),
+        new(0x342D, 0xE3E0, "GMMK 3 PRO HE 65 Wireless ANSI (2.4 GHz)", "65", true, "Receiver"),
+        new(0x3794, 0xB314, "GMMK 3 PRO HE 65 Wireless ANSI (2.4 GHz Rev 2)", "65", true, "Receiver"),
+        new(0x342D, 0xE3EC, "GMMK 3 PRO HE 65 Wireless ISO", "65-iso", true, "USB"),
+        new(0x3794, 0xB333, "GMMK 3 PRO HE 65 Wireless ISO (Rev 2)", "65-iso", true, "USB"),
+        new(0x3794, 0xB323, "GMMK 3 PRO HE 65 Wireless ISO (Rev 3)", "65-iso", true, "USB"),
+        new(0x342D, 0xE3F5, "GMMK 3 PRO HE 65 Wireless ISO (2.4 GHz)", "65-iso", true, "Receiver"),
+        new(0x3794, 0xB334, "GMMK 3 PRO HE 65 Wireless ISO (2.4 GHz Rev 2)", "65-iso", true, "Receiver")
     ];
 
     public const int ReportLength = 65;
@@ -82,20 +138,6 @@ public static class Protocol
         ["PageUp"] = 87, ["PageDown"] = 88, ["ArrowRight"] = 89
     };
 
-    public static IReadOnlyDictionary<string, byte> GetPhysicalKeyMap(string? layout) => layout switch
-    {
-        "75" => PhysicalKeyMap75,
-        "65" => PhysicalKeyMap65,
-        _ => PhysicalKeyMap
-    };
-
-    public static int GetBadgeLedIndex(string? layout) => layout switch
-    {
-        "75" => BadgeLedIndex75,
-        "65" => BadgeLedIndex65,
-        _ => BadgeLedIndex
-    };
-
     public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap = new Dictionary<string, byte>(StringComparer.Ordinal)
     {
         ["Escape"] = 0, ["Backquote"] = 1, ["Tab"] = 2, ["CapsLock"] = 3, ["ShiftLeft"] = 4, ["ControlLeft"] = 5,
@@ -122,6 +164,40 @@ public static class Protocol
         ["NumpadSubtract"] = 111, ["NumpadAdd"] = 112, ["NumpadEnter"] = 113
     };
 
+    private static Dictionary<string, byte> BuildIsoMap(IReadOnlyDictionary<string, byte> baseMap)
+    {
+        var map = new Dictionary<string, byte>(baseMap, StringComparer.Ordinal);
+        map.Remove("Backslash");
+        map["IntlBackslash"] = 10;
+        map["IntlHash"] = 81;
+        map["Enter"] = 80;
+        return map;
+    }
+
+    public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap100Iso = BuildIsoMap(PhysicalKeyMap);
+    public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap75Iso = BuildIsoMap(PhysicalKeyMap75);
+    public static readonly IReadOnlyDictionary<string, byte> PhysicalKeyMap65Iso = BuildIsoMap(PhysicalKeyMap65);
+
+    public static bool IsKnownPhysicalKey(string? key) =>
+        !string.IsNullOrEmpty(key) && (PhysicalKeyMap.ContainsKey(key) || key is "IntlBackslash" or "IntlHash");
+
+    public static IReadOnlyDictionary<string, byte> GetPhysicalKeyMap(string? layout) => layout switch
+    {
+        "100-iso" => PhysicalKeyMap100Iso,
+        "75" => PhysicalKeyMap75,
+        "75-iso" => PhysicalKeyMap75Iso,
+        "65" => PhysicalKeyMap65,
+        "65-iso" => PhysicalKeyMap65Iso,
+        _ => PhysicalKeyMap
+    };
+
+    public static int GetBadgeLedIndex(string? layout) => layout switch
+    {
+        "75" or "75-iso" => BadgeLedIndex75,
+        "65" or "65-iso" => BadgeLedIndex65,
+        _ => BadgeLedIndex
+    };
+
     public static readonly IReadOnlyDictionary<string, byte> HidKeyCodeMap = new Dictionary<string, byte>(StringComparer.Ordinal)
     {
         ["KeyA"] = 4, ["KeyB"] = 5, ["KeyC"] = 6, ["KeyD"] = 7, ["KeyE"] = 8, ["KeyF"] = 9, ["KeyG"] = 10,
@@ -132,6 +208,7 @@ public static class Protocol
         ["Digit6"] = 35, ["Digit7"] = 36, ["Digit8"] = 37, ["Digit9"] = 38, ["Digit0"] = 39,
         ["Enter"] = 40, ["Escape"] = 41, ["Backspace"] = 42, ["Tab"] = 43, ["Space"] = 44,
         ["Minus"] = 45, ["Equal"] = 46, ["BracketLeft"] = 47, ["BracketRight"] = 48, ["Backslash"] = 49,
+        ["IntlHash"] = 50, ["IntlBackslash"] = 100,
         ["Semicolon"] = 51, ["Quote"] = 52, ["Backquote"] = 53, ["Comma"] = 54, ["Period"] = 55, ["Slash"] = 56,
         ["CapsLock"] = 57,
         ["F1"] = 58, ["F2"] = 59, ["F3"] = 60, ["F4"] = 61, ["F5"] = 62, ["F6"] = 63,
@@ -144,7 +221,7 @@ public static class Protocol
         ["Numpad1"] = 89, ["Numpad2"] = 90, ["Numpad3"] = 91, ["Numpad4"] = 92, ["Numpad5"] = 93,
         ["Numpad6"] = 94, ["Numpad7"] = 95, ["Numpad8"] = 96, ["Numpad9"] = 97, ["Numpad0"] = 98, ["NumpadDecimal"] = 99,
         ["ControlLeft"] = 224, ["ShiftLeft"] = 225, ["AltLeft"] = 226, ["MetaLeft"] = 227,
-        ["ControlRight"] = 228, ["ShiftRight"] = 229, ["AltRight"] = 230, ["ContextMenu"] = 101,
+        ["ControlRight"] = 228, ["ShiftRight"] = 229, ["AltRight"] = 230, ["MetaRight"] = 231, ["ContextMenu"] = 101,
         ["MouseLeft"] = 240, ["MouseRight"] = 241, ["MouseMiddle"] = 242, ["MouseForward"] = 243, ["MouseBack"] = 244,
         ["None"] = 0
     };
@@ -189,8 +266,7 @@ public static class Protocol
 
     public static IReadOnlyDictionary<string, byte> GetRotaryKeyMap(string? layout) => layout switch
     {
-        "75" => RotaryKeyMapCompact,
-        "65" => RotaryKeyMapCompact,
+        "75" or "75-iso" or "65" or "65-iso" => RotaryKeyMapCompact,
         _ => RotaryKeyMap100
     };
 
@@ -356,6 +432,42 @@ public static class Protocol
     public static void SanitizeStudioData(StudioData data)
     {
         data.ActiveProfileIndex = Math.Clamp(data.ActiveProfileIndex, 0, 2);
+        data.SleepTimer ??= new SleepTimerConfig();
+        data.SleepTimer.IdleMinutes = Math.Clamp(data.SleepTimer.IdleMinutes, 1, 254);
+
+        var cleanedMacros = new List<MacroDefinition>();
+        var usedSlots = new HashSet<int>();
+        foreach (var m in data.Macros ?? [])
+        {
+            if (m is null) continue;
+            int slot = Math.Clamp(m.Slot, 1, 16);
+            if (!usedSlots.Add(slot)) continue;
+            string name = string.IsNullOrWhiteSpace(m.Name) ? $"Macro {slot}" : m.Name.Trim();
+            if (name.Length > 32) name = name[..32];
+            string mode = m.Mode is "NoRepeat" or "Toggle" or "RepeatWhileHolding" ? m.Mode : "NoRepeat";
+            var evts = new List<MacroEvent>();
+            int encodedBytes = 4;
+            foreach (var e in m.Events ?? [])
+            {
+                if (e is null || string.IsNullOrEmpty(e.Key) || e.Key == "None" || !HidKeyCodeMap.ContainsKey(e.Key))
+                    continue;
+                int delay = Math.Clamp(e.DelayMs, 1, 65535);
+                int cost = delay <= 127 ? 2 : 4;
+                if (encodedBytes + cost > 280) break;
+                encodedBytes += cost;
+                evts.Add(new MacroEvent { Key = e.Key, Press = e.Press, DelayMs = delay });
+            }
+            cleanedMacros.Add(new MacroDefinition
+            {
+                Slot = slot,
+                Name = name,
+                Mode = mode,
+                RepeatCount = Math.Clamp(m.RepeatCount, 1, 255),
+                Events = evts
+            });
+        }
+        data.Macros = cleanedMacros.OrderBy(m => m.Slot).ToList();
+
         foreach (var prof in data.Profiles)
         {
             prof.Name = string.IsNullOrWhiteSpace(prof.Name)
@@ -373,7 +485,7 @@ public static class Protocol
 
             prof.PerKeyLighting.Brightness = Math.Clamp(prof.PerKeyLighting.Brightness, 0, 100);
             prof.PerKeyLighting.Keys = prof.PerKeyLighting.Keys
-                .Where(k => k is not null && !string.IsNullOrEmpty(k.Key) && (k.Key == "Badge" || k.Key == "Sidelight" || PhysicalKeyMap.ContainsKey(k.Key)))
+                .Where(k => k is not null && !string.IsNullOrEmpty(k.Key) && (k.Key == "Badge" || k.Key == "Sidelight" || IsKnownPhysicalKey(k.Key)))
                 .GroupBy(k => k.Key)
                 .Select(g =>
                 {
@@ -393,7 +505,7 @@ public static class Protocol
                 layer.Actuation.Global.RtReleaseMm = Math.Round(Math.Clamp(layer.Actuation.Global.RtReleaseMm, 0.1, 4.0), 1);
 
                 layer.Actuation.PerKey = layer.Actuation.PerKey
-                    .Where(k => k is not null && !string.IsNullOrEmpty(k.Key) && PhysicalKeyMap.ContainsKey(k.Key))
+                    .Where(k => k is not null && IsKnownPhysicalKey(k.Key))
                     .GroupBy(k => k.Key)
                     .Select(g =>
                     {
@@ -406,7 +518,7 @@ public static class Protocol
                     .ToList();
 
                 layer.Keybindings.Remaps = layer.Keybindings.Remaps
-                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && (PhysicalKeyMap.ContainsKey(r.SourceKey) || IsRotaryKey(r.SourceKey)) && IsValidOutputKey(r.TargetKey))
+                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && (IsKnownPhysicalKey(r.SourceKey) || IsRotaryKey(r.SourceKey)) && IsValidOutputKey(r.TargetKey))
                     .GroupBy(r => r.SourceKey)
                     .Select(g =>
                     {
@@ -418,7 +530,7 @@ public static class Protocol
                     })
                     .ToList();
                 layer.Keybindings.ModTaps = layer.Keybindings.ModTaps
-                    .Where(m => m is not null && !string.IsNullOrEmpty(m.TriggerKey) && PhysicalKeyMap.ContainsKey(m.TriggerKey) && IsValidOutputKey(m.TapKey))
+                    .Where(m => m is not null && IsKnownPhysicalKey(m.TriggerKey) && IsValidOutputKey(m.TapKey))
                     .GroupBy(m => m.TriggerKey)
                     .Select(g =>
                     {
@@ -430,7 +542,7 @@ public static class Protocol
                     })
                     .ToList();
                 layer.Keybindings.Toggles = layer.Keybindings.Toggles
-                    .Where(t => t is not null && !string.IsNullOrEmpty(t.TriggerKey) && PhysicalKeyMap.ContainsKey(t.TriggerKey) && IsValidOutputKey(t.ToggleKey) && HidKeyCodeMap.ContainsKey(t.TriggerKey))
+                    .Where(t => t is not null && IsKnownPhysicalKey(t.TriggerKey) && IsValidOutputKey(t.ToggleKey) && HidKeyCodeMap.ContainsKey(t.TriggerKey))
                     .GroupBy(t => t.TriggerKey)
                     .Select(g =>
                     {
@@ -440,7 +552,7 @@ public static class Protocol
                     })
                     .ToList();
                 layer.Keybindings.Dks = layer.Keybindings.Dks
-                    .Where(d => d is not null && !string.IsNullOrEmpty(d.TriggerKey) && PhysicalKeyMap.ContainsKey(d.TriggerKey))
+                    .Where(d => d is not null && IsKnownPhysicalKey(d.TriggerKey))
                     .GroupBy(d => d.TriggerKey)
                     .Select(g =>
                     {
@@ -452,6 +564,17 @@ public static class Protocol
                         last.StageTwoPress = CleanPt(last.StageTwoPress);
                         last.StageTwoRelease = CleanPt(last.StageTwoRelease);
                         last.StageOneRelease = CleanPt(last.StageOneRelease);
+                        return last;
+                    })
+                    .ToList();
+                layer.Keybindings.Macros = (layer.Keybindings.Macros ?? [])
+                    .Where(mb => mb is not null && !string.IsNullOrEmpty(mb.TriggerKey) && (IsKnownPhysicalKey(mb.TriggerKey) || IsRotaryKey(mb.TriggerKey)))
+                    .GroupBy(mb => mb.TriggerKey)
+                    .Select(g =>
+                    {
+                        var last = g.Last();
+                        last.MacroSlot = Math.Clamp(last.MacroSlot, 1, 16);
+                        last.Mode = last.Mode is "NoRepeat" or "Toggle" or "RepeatWhileHolding" ? last.Mode : "NoRepeat";
                         return last;
                     })
                     .ToList();
@@ -547,14 +670,16 @@ public static class Protocol
         };
     }
 
-    public static byte[] BuildSetCustomActuationMode()
+    public static byte[] BuildSetActuationMode(int modeCode)
     {
         byte[] pkt = new byte[ReportLength];
         pkt[1] = 29;
-        pkt[2] = 3;
+        pkt[2] = (byte)Math.Clamp(modeCode, 0, 3);
         pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
         return pkt;
     }
+
+    public static byte[] BuildSetCustomActuationMode() => BuildSetActuationMode(3);
 
     public static byte[] BuildGetActuationMode()
     {
@@ -869,5 +994,152 @@ public static class Protocol
         pkt[2] = (byte)(stage is 1 or 3 ? 1 : 0);
         pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
         return pkt;
+    }
+
+    public static byte[] BuildGetSleepTimer()
+    {
+        byte[] pkt = new byte[ReportLength];
+        pkt[1] = 146;
+        pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
+        return pkt;
+    }
+
+    public static SleepTimerConfig? ParseSleepTimerResponse(ReadOnlySpan<byte> report, string? connection = "USB")
+    {
+        int offset = report.Length >= 14 && report[0] == 0 && report[1] == 146 ? 1 : 0;
+        if (report.Length < offset + 13 || report[offset] != 146) return null;
+        int fieldOffset = string.Equals(connection, "Receiver", StringComparison.OrdinalIgnoreCase) ? 3 : 9;
+        ushort seconds = (ushort)(report[offset + fieldOffset] | (report[offset + fieldOffset + 1] << 8));
+        if (seconds is 0 or 65535)
+        {
+            return new SleepTimerConfig { Enabled = false, IdleMinutes = 5 };
+        }
+        int minutes = Math.Clamp((int)Math.Round(seconds / 60.0, MidpointRounding.AwayFromZero), 1, 254);
+        return new SleepTimerConfig { Enabled = true, IdleMinutes = minutes };
+    }
+
+    public static byte[] BuildSetSleepTimer(bool enabled, int idleMinutes, bool includeWirelessLinks = false)
+    {
+        byte[] pkt = new byte[ReportLength];
+        pkt[1] = 18;
+        pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
+        ushort timerVal = enabled ? (ushort)(Math.Clamp(idleMinutes, 1, 254) * 60) : (ushort)0;
+        static void WriteU16Le(byte[] arr, int cmdIdx, ushort val)
+        {
+            arr[1 + cmdIdx] = (byte)(val & 0xFF);
+            arr[1 + cmdIdx + 1] = (byte)((val >> 8) & 0xFF);
+        }
+        if (includeWirelessLinks)
+        {
+            WriteU16Le(pkt, 8, timerVal);
+            WriteU16Le(pkt, 12, 65535);
+            WriteU16Le(pkt, 10, timerVal);
+            WriteU16Le(pkt, 14, 65535);
+        }
+        WriteU16Le(pkt, 16, timerVal);
+        WriteU16Le(pkt, 18, 65535);
+        return pkt;
+    }
+
+    public static byte[] BuildGetBatteryState(string? connection = "USB")
+    {
+        byte[] pkt = new byte[ReportLength];
+        if (string.Equals(connection, "Receiver", StringComparison.OrdinalIgnoreCase))
+        {
+            pkt[1] = 247;
+            return pkt;
+        }
+        pkt[1] = 131;
+        pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
+        return pkt;
+    }
+
+    public static BatteryStatusDto? ParseBatteryStateResponse(string? connection, ReadOnlySpan<byte> report)
+    {
+        if (string.Equals(connection, "Receiver", StringComparison.OrdinalIgnoreCase))
+        {
+            int off = report.Length >= 4 && report[0] == 0 && report[1] == 247 ? 1 : 0;
+            if (report.Length < off + 2 || report[off] != 247) return null;
+            int pct = report[off + 1];
+            if (pct > 100) return null;
+            return new BatteryStatusDto { Percent = pct, State = "discharging" };
+        }
+        int offset = report.Length >= 4 && report[0] == 0 && report[1] == 131 ? 1 : 0;
+        if (report.Length < offset + 3 || report[offset] != 131) return null;
+        int level = Math.Clamp((int)report[offset + 1], 0, 100);
+        string state = report[offset + 2] switch
+        {
+            0 => "discharging",
+            1 => "charging",
+            2 => "full",
+            3 => "error",
+            _ => "unknown"
+        };
+        return new BatteryStatusDto { Percent = level, State = state };
+    }
+
+    public static byte GetMacroRepeatType(string? mode) => mode switch
+    {
+        "Toggle" => 1,
+        "RepeatWhileHolding" => 2,
+        _ => 0
+    };
+
+    public static byte[] EncodeMacroKeyCode(int macroSlot, string? mode) =>
+    [
+        9,
+        GetMacroRepeatType(mode),
+        (byte)Math.Clamp(macroSlot, 1, 16),
+        0
+    ];
+
+    public static List<byte[]> BuildMacroReports(MacroDefinition macro)
+    {
+        int slot = Math.Clamp(macro.Slot, 1, 16);
+        int repeatCount = Math.Clamp(macro.RepeatCount, 1, 255);
+        var seq = new List<byte> { (byte)repeatCount, 0 };
+        foreach (var ev in macro.Events)
+        {
+            if (string.IsNullOrEmpty(ev.Key) || ev.Key == "None" || !HidKeyCodeMap.TryGetValue(ev.Key, out byte kc))
+                continue;
+            int delay = Math.Clamp(ev.DelayMs, 1, 65535);
+            seq.Add(kc);
+            if (delay <= 127)
+            {
+                seq.Add((byte)((ev.Press ? 128 : 0) | (delay & 127)));
+            }
+            else
+            {
+                seq.Add((byte)(ev.Press ? 128 : 0));
+                seq.Add((byte)(delay & 0xFF));
+                seq.Add((byte)((delay >> 8) & 0xFF));
+            }
+        }
+        if (seq.Count <= 2) return [];
+        seq.Add(0);
+        seq.Add(0);
+
+        const int pageSize = 56;
+        const int maxPages = 5;
+        int pageCount = (seq.Count + pageSize - 1) / pageSize;
+        if (pageCount > maxPages)
+            throw new InvalidOperationException($"Macro '{macro.Name}' exceeds 5-page firmware limit ({seq.Count} bytes / max 280 bytes).");
+
+        var reports = new List<byte[]>(pageCount);
+        for (int p = 0; p < pageCount; p++)
+        {
+            byte[] pkt = new byte[ReportLength];
+            pkt[1] = 22;
+            pkt[2] = (byte)slot;
+            pkt[3] = (byte)p;
+            pkt[4] = pageSize;
+            pkt[5] = (byte)(p == pageCount - 1 ? 1 : 0);
+            pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
+            int offset = p * pageSize;
+            int count = Math.Min(pageSize, seq.Count - offset);
+            for (int i = 0; i < count; i++) pkt[9 + i] = seq[offset + i];
+            reports.Add(pkt);
+        }
+        return reports;
     }
 }

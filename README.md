@@ -1,6 +1,6 @@
 # gmmk3-he-studio
 
-WebHID configurator and native Windows HID tool for Glorious GMMK 3 HE and PRO HE Wired ANSI keyboards (100%, 75%, and 65%).
+WebHID configurator and native Windows HID tool for all 18 Glorious GMMK 3 HE and PRO HE keyboard models (100%, 75%, and 65%, ANSI and ISO, Wired and Wireless PRO HE via USB or 2.4 GHz receiver).
 
 **Use it in Chrome/Edge with no install:** https://patr0nu5.github.io/gmmk3-he-studio/
 
@@ -17,23 +17,22 @@ I wrote this because Glorious CORE is genuinely awful spaghetti code. On my boar
 - Actuation (0.1 to 4.0 mm), Rapid Trigger press/release sensitivity, bottom deadzone, and per-key overrides
 - Live Hall Effect travel readout so you can see if a switch is actually triggering early
 - Whole-keyboard base lighting (all 19 built-in firmware effects with a live animated preview right on the UI board, plus the 100% brightness clamping bug fixed) and a drag-to-paint per-key editor with right-click eyedropper and `Ctrl+Z` / `Ctrl+Y` undo/redo that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
-- Key remaps (including Media controls, Mouse scroll/buttons, Display brightness, Profile/Layer cycle, LED brightness, and Disabled/Off), **full Rotary Knob rebinding** (presets or any custom key/modifier for Rotate Right, Rotate Left, and Knob Press across 100%, 75%, and 65%), Mod-Tap, Toggle keys, and 4-point DKS
+- Key remaps (including Media controls, Mouse scroll/buttons, Display brightness, Profile/Layer cycle, LED brightness, and Disabled/Off), **full Rotary Knob rebinding** (presets or any custom key/modifier for Rotate Right, Rotate Left, and Knob Press across 100%, 75%, and 65%), **Onboard Hardware Macros** (live key recorder + editable step timeline with exact ms delays, Play Once / While Held / Toggle modes, up to 16 flash slots, plus CORE `Macros.json` import), Mod-Tap, Toggle keys, 4-point DKS, and 1-click Mac `Cmd`/`Opt` swap
 - Guided switch calibration wizard (with hands-off rest countdown, optional manual row checklist, and post-calibration Live Heatmap & Travel verification using proper 65-byte HID reports)
-- Built-in live Key Heatmap (`1x/2x/3x+` press counts + missing keys list) & Chatter Tester (< 20 ms double-press detection), plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`) for reporting unsupported ISO or Wireless models
-- Onboard flash sync on startup for what the firmware lets you read (active slot, base lighting, actuation mode, firmware version, USB polling rate)
-- Copy Profile/Layer, Reset Local Profiles, and 1-click import from Glorious CORE's `DeviceProfiles.json`
+- Built-in live Key Heatmap (`1x/2x/3x+` press counts + missing keys list) & Chatter Tester (< 20 ms double-press detection), plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`)
+- Onboard flash sync on startup and USB reconnect for what the firmware lets you read (active slot, base lighting, actuation mode, sleep timer, firmware versions, wireless battery %, and USB polling rate)
+- Sleep / Standby idle timer (`0x12` / `0x92`), built-in firmware actuation mode switcher (`0x1D`), **Safe Paced Hardware Reset** (resets a layer or full profile cleanly without triggering Glorious CORE's freeze-on-reset bug), and a 1-click `Save All` button for unsaved tabs
+- Copy Profile/Layer, Reset Local Profiles, and 1-click import from Glorious CORE's `DeviceProfiles.json` and `Macros.json`
 - Native Win32 `WM_INPUT` polling tester and USB polling descriptor check
 
 ## Supported boards
 
-Wired ANSI models are mapped and auto-detected on connect (no wireless/BT or ISO yet):
+All 18 GMMK 3 HE & PRO HE models (66 USB and 2.4 GHz wireless receiver VID:PIDs) are mapped and auto-detected on connect (Bluetooth `0xFF55` is not yet supported):
 
-- GMMK 3 HE 100 Wired ANSI: `0x342D:0xE3DF` (tested on `KBv103` / `LEDv102`), `0x3794:0xB31B`, `0x3794:0xB308`
-- GMMK 3 PRO HE 100 Wired ANSI: `0x342D:0xE3DC`, `0x3794:0xB312`, `0x3794:0xB302`
-- GMMK 3 HE 75 Wired ANSI: `0x342D:0xE3DE`, `0x3794:0xB31A`, `0x3794:0xB307`
-- GMMK 3 PRO HE 75 Wired ANSI: `0x342D:0xE3DB`, `0x3794:0xB311`, `0x3794:0xB301`
-- GMMK 3 HE 65 Wired ANSI: `0x342D:0xE3DD`, `0x3794:0xB319`, `0x3794:0xB306`
-- GMMK 3 PRO HE 65 Wired ANSI: `0x342D:0xE3DA`, `0x3794:0xB310`, `0x3794:0xB300`
+- **100% ANSI & ISO**: GMMK 3 HE 100 Wired, GMMK 3 PRO HE 100 Wired, and GMMK 3 PRO HE 100 Wireless (USB + 2.4 GHz receiver + battery %)
+- **75% ANSI & ISO**: GMMK 3 HE 75 Wired, GMMK 3 PRO HE 75 Wired, and GMMK 3 PRO HE 75 Wireless (USB + 2.4 GHz receiver + battery %)
+- **65% ANSI & ISO**: GMMK 3 HE 65 Wired, GMMK 3 PRO HE 65 Wired, and GMMK 3 PRO HE 65 Wireless (USB + 2.4 GHz receiver + battery %)
+- Tested personally on 100% Wired ANSI (`KBv103` / `LEDv102`). All other layouts, ISO mappings, and wireless VID:PIDs come directly from Glorious CORE's protocol tables.
 
 ## Running it
 
@@ -82,6 +81,9 @@ Config writes go over `Usage 0x02` as 65-byte Feature Reports (`ReportId = 0`). 
 - `0x1B`: live travel stream
 - `0x1C` / `0x1E`: calibration stages 1-4
 - `0x04` / `0x11`: polling rate and debounce (`0x84`/`0x91` echo request; polling rate read from USB `bInterval`)
-- `0x92`, `0xF0`, `0x80`, `0xAE`: sleep timer and USB/RF/LED firmware versions
+- `0x16`: onboard macro pages (up to 5 pages of 56 bytes per slot, slots `1..16`, bound via `0x13` keycode `[0x09, repeatType, slot, 0x00]`)
+- `0x12` / `0x92`: sleep / standby idle timer (uint16 LE seconds per link)
+- `0x83` (USB) / `0xF7` (2.4 GHz receiver): wireless battery percentage and charge state
+- `0xF0`, `0x80`, `0xAE`: USB, RF, and LED firmware versions
 
 Not affiliated with Glorious. MPL-2.0 licensed, see [LICENSE](LICENSE).
