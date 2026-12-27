@@ -191,18 +191,20 @@ for (let id = 0; id <= 18; id++) {
   const mockFeatDev = {
     vendorId: 0x342D,
     productId: 0xE3DF,
-    opened: true,
+    opened: false,
     collections: [{ usagePage: 0xFFFF, usage: 0x0002 }],
-    open: async () => {},
+    open: async function () { this.opened = true; },
+    close: async function () { this.opened = false; },
     sendFeatureReport: async () => {},
     receiveFeatureReport: async () => new DataView(new Uint8Array(64).buffer)
   };
   const mockInDev = {
     vendorId: 0x342D,
     productId: 0xE3DF,
-    opened: true,
+    opened: false,
     collections: [{ usagePage: 0xFFFF, usage: 0x0001 }],
-    open: async () => {},
+    open: async function () { this.opened = true; },
+    close: async function () { this.opened = false; },
     addEventListener: (ev, fn) => { if (ev === "inputreport") mockListeners.add(fn); },
     removeEventListener: (ev, fn) => { if (ev === "inputreport") mockListeners.delete(fn); }
   };
@@ -271,8 +273,10 @@ for (let id = 0; id <= 18; id++) {
     assertEq(true, imported.profiles[0].layers[0].actuation.perKey[0].rapidTrigger, "WebHID CORE import KeyW RT");
 
     await backend.connect();
+    assertEq(false, mockFeatDev.opened, "WebHID feature handle closed when idle after connect");
     const vizRes = await backend.send("POST", "/api/visualization", { enabled: true });
     assertEq(true, vizRes.success, "WebHID visualization enable");
+    assertEq(true, mockInDev.opened, "WebHID input handle opened during live travel");
     for (const fn of mockListeners) {
       fn({ reportId: 5, data: new DataView(new Uint8Array([27, 24, 0]).buffer) });
       fn({ reportId: 5, data: new DataView(new Uint8Array([1, 2, 1]).buffer) });
@@ -284,6 +288,11 @@ for (let id = 0; id <= 18; id++) {
     const profEvt = receivedEvents.find(e => e.type === "profile_changed");
     assertEq(2, profEvt && profEvt.profileIndex, "WebHID ReportID=5 profile_changed profile=2");
     assertEq(1, profEvt && profEvt.layerIndex, "WebHID ReportID=5 profile_changed layer=1");
+
+    const vizOff = await backend.send("POST", "/api/visualization", { enabled: false });
+    assertEq(true, vizOff.success, "WebHID visualization disable");
+    assertEq(false, mockInDev.opened, "WebHID input handle closed after live travel off");
+    assertEq(false, mockFeatDev.opened, "WebHID feature handle closed after live travel off");
 
     await backend.disconnect();
     const afterDisc = await backend.get("/api/status?fw=false&flash=false");

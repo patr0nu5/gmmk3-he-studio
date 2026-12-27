@@ -129,6 +129,12 @@
       return dev.opened;
     }
 
+    async function closeQuietly(dev) {
+      if (dev && dev.opened) {
+        try { await dev.close(); } catch {}
+      }
+    }
+
     async function sendFeatureNoLock(pkt65) {
       if (!featureDev) throw new Error("Keyboard not connected.");
       await ensureOpen(featureDev);
@@ -196,6 +202,7 @@
       featureDev = dev;
       connectedSpec = spec;
       await ensureOpen(featureDev);
+      await closeQuietly(featureDev);
       await bindPairedDevices();
       log(`WebHID connected: ${spec.name} (${spec.filter})`);
       return true;
@@ -207,12 +214,10 @@
       if (vizActive && featureDev) {
         try { await sendFeatureNoLock(P.buildVisualization(false)); } catch {}
       }
-      if (inputDev && inputDev !== featureDev && inputDev.opened) {
-        try { await inputDev.close(); } catch {}
+      if (inputDev && inputDev !== featureDev) {
+        await closeQuietly(inputDev);
       }
-      if (featureDev && featureDev.opened) {
-        try { await featureDev.close(); } catch {}
-      }
+      await closeQuietly(featureDev);
       featureDev = null;
       inputDev = null;
       connectedSpec = null;
@@ -327,6 +332,8 @@
         } catch (ex) {
           status.error = ex.message || String(ex);
           log(`Status read error: ${status.error}`);
+        } finally {
+          if (!vizActive) await closeQuietly(featureDev);
         }
         return status;
       });
@@ -344,6 +351,7 @@
           const resumeViz = vizActive;
           if (resumeViz) {
             detachInput();
+            if (inputDev && inputDev !== featureDev) await closeQuietly(inputDev);
             await sendFeatureNoLock(P.buildVisualization(false));
             vizActive = false;
             await sleep(150);
@@ -368,19 +376,22 @@
           progress(total, total, result.message);
 
           if (resumeViz && featureDev) {
+            if (inputDev) {
+              await ensureOpen(inputDev);
+              inputDev.removeEventListener("inputreport", onInputReport);
+              inputDev.addEventListener("inputreport", onInputReport);
+            }
             await sendFeatureNoLock(P.buildVisualization(true));
             await sleep(150);
             vizActive = true;
-            if (inputDev) {
-              await ensureOpen(inputDev);
-              inputDev.addEventListener("inputreport", onInputReport);
-            }
           }
         } catch (ex) {
           result.success = false;
           result.message = `${operationName} failed: ${ex.message || ex}`;
           result.logs.push(`ERROR: ${ex.message || ex}`);
           log(result.message);
+        } finally {
+          if (!vizActive) await closeQuietly(featureDev);
         }
         return result;
       });
@@ -422,7 +433,10 @@
 
       return enqueueIo(async () => {
         try {
-          if (!enabled) detachInput();
+          if (!enabled) {
+            detachInput();
+            if (inputDev && inputDev !== featureDev) await closeQuietly(inputDev);
+          }
           if (enabled && inputDev) {
             await ensureOpen(inputDev);
             inputDev.removeEventListener("inputreport", onInputReport);
@@ -436,9 +450,13 @@
           return { success: true, packetsSent: 1, message: msg, logs: [] };
         } catch (ex) {
           detachInput();
+          if (inputDev && inputDev !== featureDev) await closeQuietly(inputDev);
+          vizActive = false;
           const msg = `Visualization toggle failed: ${ex.message || ex}`;
           log(msg);
           return { success: false, packetsSent: 0, message: msg, logs: [] };
+        } finally {
+          if (!vizActive) await closeQuietly(featureDev);
         }
       });
     }
@@ -924,6 +942,10 @@
         try {
           featureDev.sendFeatureReport(0, P.buildVisualization(false).subarray(1)).catch(() => {});
         } catch {}
+        if (inputDev && inputDev !== featureDev && inputDev.opened) {
+          try { inputDev.close().catch(() => {}); } catch {}
+        }
+        try { featureDev.close().catch(() => {}); } catch {}
       };
       window.addEventListener("pagehide", stopVizOnUnload);
       window.addEventListener("beforeunload", stopVizOnUnload);
