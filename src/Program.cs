@@ -307,29 +307,53 @@ app.MapPost("/api/apply/actuation", async (StudioData data, ProfileStore store, 
     int l = Math.Clamp(prof.ActiveLayerIndex, 0, 2);
     var act = prof.Layers[l].Actuation;
 
+    string layout = hid.GetConnectedLayout();
+    var keyMap = Protocol.GetPhysicalKeyMap(layout);
+
+    static string SigOf(double press, bool rt, double rtP, double rtR) =>
+        rt ? $"{press:0.0}|1|{rtP:0.0}|{rtR:0.0}" : $"{press:0.0}|0";
+
+    var perKeyById = act.PerKey.ToDictionary(k => k.Key, StringComparer.Ordinal);
+    var counts = new Dictionary<string, (int N, double Press, bool Rt, double RtP, double RtR)>(StringComparer.Ordinal);
+    foreach (string kName in keyMap.Keys)
+    {
+        var (pr, rt, rtP, rtR) = perKeyById.TryGetValue(kName, out var ov)
+            ? (ov.PressMm, ov.RapidTrigger, ov.RtPressMm, ov.RtReleaseMm)
+            : (act.Global.PressMm, act.Global.RapidTrigger, act.Global.RtPressMm, act.Global.RtReleaseMm);
+        string sig = SigOf(pr, rt, rtP, rtR);
+        counts[sig] = counts.TryGetValue(sig, out var cur) ? (cur.N + 1, pr, rt, rtP, rtR) : (1, pr, rt, rtP, rtR);
+    }
+
+    var best = counts.Values.OrderByDescending(x => x.N).FirstOrDefault();
+    double effPress = best.N > 0 ? best.Press : act.Global.PressMm;
+    bool effRt = best.N > 0 ? best.Rt : act.Global.RapidTrigger;
+    double effRtP = best.N > 0 ? best.RtP : act.Global.RtPressMm;
+    double effRtR = best.N > 0 ? best.RtR : act.Global.RtReleaseMm;
+    string effSig = SigOf(effPress, effRt, effRtP, effRtR);
+
     var steps = new List<(byte[], int, string)>
     {
         (Protocol.BuildSetCustomActuationMode(), Protocol.DefaultDelayMs, "Set Custom Actuation Mode (0x1D)"),
         (Protocol.BuildActuationReport(
             p, l, isPerKey: false, physicalKey: 0,
-            act.Global.PressMm, act.Global.RapidTrigger,
-            act.Global.RtPressMm, act.Global.RtReleaseMm,
+            effPress, effRt, effRtP, effRtR,
             act.DeadzoneMm
-        ), Protocol.DefaultDelayMs, $"Global Actuation {act.Global.PressMm:0.0}mm RT={(act.Global.RapidTrigger ? "ON" : "OFF")}")
+        ), Protocol.DefaultDelayMs, $"Global Actuation {effPress:0.0}mm RT={(effRt ? "ON" : "OFF")}")
     };
 
-    string layout = hid.GetConnectedLayout();
-    var keyMap = Protocol.GetPhysicalKeyMap(layout);
-    foreach (var k in act.PerKey)
+    foreach (var kv in keyMap)
     {
-        if (!keyMap.TryGetValue(k.Key, out byte phys)) continue;
+        var (pr, rt, rtP, rtR) = perKeyById.TryGetValue(kv.Key, out var ov)
+            ? (ov.PressMm, ov.RapidTrigger, ov.RtPressMm, ov.RtReleaseMm)
+            : (act.Global.PressMm, act.Global.RapidTrigger, act.Global.RtPressMm, act.Global.RtReleaseMm);
+        if (SigOf(pr, rt, rtP, rtR) == effSig) continue;
         steps.Add((
             Protocol.BuildActuationReport(
-                p, l, isPerKey: true, physicalKey: phys,
-                k.PressMm, k.RapidTrigger, k.RtPressMm, k.RtReleaseMm, null
+                p, l, isPerKey: true, physicalKey: kv.Value,
+                pr, rt, rtP, rtR, null
             ),
             Protocol.DefaultDelayMs,
-            $"Per-Key {k.Key} (#{phys}) {k.PressMm:0.0}mm RT={(k.RapidTrigger ? $"{k.RtPressMm:0.0}/{k.RtReleaseMm:0.0}" : "OFF")}"
+            $"Per-Key {kv.Key} (#{kv.Value}) {pr:0.0}mm RT={(rt ? $"{rtP:0.0}/{rtR:0.0}" : "OFF")}"
         ));
     }
 

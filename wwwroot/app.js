@@ -1774,10 +1774,34 @@
     };
   }
 
+  function actMatchesGlobal(rec, g) {
+    if (!rec || !g) return false;
+    if (Number(rec.pressMm) !== Number(g.pressMm)) return false;
+    if (Boolean(rec.rapidTrigger) !== Boolean(g.rapidTrigger)) return false;
+    if (!g.rapidTrigger) return true;
+    return Number(rec.rtPressMm) === Number(g.rtPressMm) && Number(rec.rtReleaseMm) === Number(g.rtReleaseMm);
+  }
+
   function updateCurrentActuationValues(patch) {
     const act = curLayer().actuation;
-    if (state.selectedKeys.size === 0) {
+    const boardKeys = curBoard().keys.filter(k => !k.decor);
+    const allSelected = state.selectedKeys.size > 0 && boardKeys.length > 0 && boardKeys.every(k => state.selectedKeys.has(k.id));
+
+    if (state.selectedKeys.size === 0 || allSelected) {
       Object.assign(act.global, patch);
+      if (allSelected) {
+        act.perKey = act.perKey
+          .map(rec => ({
+            ...rec,
+            pressMm: patch.pressMm !== undefined ? patch.pressMm : rec.pressMm,
+            rapidTrigger: patch.rapidTrigger !== undefined ? patch.rapidTrigger : rec.rapidTrigger,
+            rtPressMm: patch.rtPressMm !== undefined ? patch.rtPressMm : rec.rtPressMm,
+            rtReleaseMm: patch.rtReleaseMm !== undefined ? patch.rtReleaseMm : rec.rtReleaseMm
+          }))
+          .filter(rec => !actMatchesGlobal(rec, act.global));
+      } else {
+        act.perKey = act.perKey.filter(rec => !actMatchesGlobal(rec, act.global));
+      }
     } else {
       for (const keyId of state.selectedKeys) {
         const idx = act.perKey.findIndex(x => x.key === keyId);
@@ -1797,8 +1821,13 @@
           rtPressMm: patch.rtPressMm !== undefined ? patch.rtPressMm : base.rtPressMm,
           rtReleaseMm: patch.rtReleaseMm !== undefined ? patch.rtReleaseMm : base.rtReleaseMm
         };
-        if (idx >= 0) act.perKey[idx] = rec;
-        else act.perKey.push(rec);
+        if (actMatchesGlobal(rec, act.global)) {
+          if (idx >= 0) act.perKey.splice(idx, 1);
+        } else if (idx >= 0) {
+          act.perKey[idx] = rec;
+        } else {
+          act.perKey.push(rec);
+        }
       }
     }
     markDirty("actuation", true);

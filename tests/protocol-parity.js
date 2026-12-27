@@ -531,6 +531,22 @@ for (let id = 0; id <= 18; id++) {
     assertEq(1, macImp.macros.length, "WebHID standalone CORE Macros.json import");
     assertEq("CoreM", macImp.macros[0].name, "WebHID imported CORE macro name");
 
+    const actOptData = P.createDefaultStudioData();
+    actOptData.profiles[0].layers[0].actuation.global.pressMm = 2.0;
+    actOptData.profiles[0].layers[0].actuation.perKey = Object.keys(P.PHYSICAL_KEY_MAP_100).map(k => ({
+      key: k,
+      pressMm: k === "KeyW" ? 0.5 : 1.4,
+      rapidTrigger: k === "KeyW",
+      rtPressMm: 0.1,
+      rtReleaseMm: 0.2
+    }));
+    sentReports.length = 0;
+    const actOptRes = await backend.send("POST", "/api/apply/actuation", actOptData);
+    assertEq(true, actOptRes.success, "WebHID actuation majority-global optimization succeeds");
+    assertEq(3, sentReports.length, "104 per-key overrides compress to 3 packets (0x1D + Global 1.4mm + KeyW 0.5mm)");
+    assertEq(13, sentReports[1][4], "Optimized global actuation promotes majority 1.4mm (travel=13)");
+    assertEq(14, sentReports[2][6], "Only outlier KeyW (#14) sent as per-key packet");
+
     receivedEvents.length = 0;
     for (const fn of hidEvents.disconnect) fn({ device: mockFeatDev });
     const discEvt = receivedEvents.find(e => e.type === "device_changed");

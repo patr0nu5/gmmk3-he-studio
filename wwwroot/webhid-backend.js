@@ -1025,18 +1025,38 @@
         const layout = connectedSpec ? connectedSpec.layout : "100";
         const keyMap = P.getPhysicalKeyMap(layout);
 
+        const sigOf = (v) => `${Number(v.pressMm).toFixed(1)}|${v.rapidTrigger ? 1 : 0}|${v.rapidTrigger ? `${Number(v.rtPressMm).toFixed(1)}|${Number(v.rtReleaseMm).toFixed(1)}` : ""}`;
+        const perKeyById = new Map(act.perKey.map(k => [k.key, k]));
+        const counts = new Map();
+        for (const kName of Object.keys(keyMap)) {
+          const v = perKeyById.get(kName) || act.global;
+          const sig = sigOf(v);
+          const cur = counts.get(sig);
+          if (cur) cur.n++;
+          else counts.set(sig, { n: 1, val: v });
+        }
+        let effGlobal = act.global;
+        let bestN = -1;
+        for (const entry of counts.values()) {
+          if (entry.n > bestN) {
+            bestN = entry.n;
+            effGlobal = entry.val;
+          }
+        }
+        const effSig = sigOf(effGlobal);
+
         const steps = [
           [P.buildSetCustomActuationMode(), P.DEFAULT_DELAY_MS, "Set Custom Actuation Mode (0x1D)"],
-          [P.buildActuationReport(p, l, false, 0, act.global.pressMm, act.global.rapidTrigger, act.global.rtPressMm, act.global.rtReleaseMm, act.deadzoneMm),
-            P.DEFAULT_DELAY_MS, `Global Actuation ${act.global.pressMm.toFixed(1)}mm RT=${act.global.rapidTrigger ? "ON" : "OFF"}`]
+          [P.buildActuationReport(p, l, false, 0, effGlobal.pressMm, effGlobal.rapidTrigger, effGlobal.rtPressMm, effGlobal.rtReleaseMm, act.deadzoneMm),
+            P.DEFAULT_DELAY_MS, `Global Actuation ${effGlobal.pressMm.toFixed(1)}mm RT=${effGlobal.rapidTrigger ? "ON" : "OFF"}`]
         ];
-        for (const k of act.perKey) {
-          if (!Object.prototype.hasOwnProperty.call(keyMap, k.key)) continue;
-          const phys = keyMap[k.key];
+        for (const [kName, phys] of Object.entries(keyMap)) {
+          const v = perKeyById.get(kName) || act.global;
+          if (sigOf(v) === effSig) continue;
           steps.push([
-            P.buildActuationReport(p, l, true, phys, k.pressMm, k.rapidTrigger, k.rtPressMm, k.rtReleaseMm, null),
+            P.buildActuationReport(p, l, true, phys, v.pressMm, v.rapidTrigger, v.rtPressMm, v.rtReleaseMm, null),
             P.DEFAULT_DELAY_MS,
-            `Per-Key ${k.key} (#${phys}) ${k.pressMm.toFixed(1)}mm RT=${k.rapidTrigger ? `${k.rtPressMm.toFixed(1)}/${k.rtReleaseMm.toFixed(1)}` : "OFF"}`
+            `Per-Key ${kName} (#${phys}) ${v.pressMm.toFixed(1)}mm RT=${v.rapidTrigger ? `${v.rtPressMm.toFixed(1)}/${v.rtReleaseMm.toFixed(1)}` : "OFF"}`
           ]);
         }
         return executeBatch("Flash Actuation", steps);
