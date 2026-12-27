@@ -16,7 +16,8 @@
   <meta name="twitter:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE Wired ANSI keyboards." />
   <meta name="twitter:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="stylesheet" href="styles.css?v=1.3.0" />
 </head>
 <body>
   <header class="topbar">
@@ -57,6 +58,9 @@
             <input type="file" id="inputImport" accept=".json,application/json" hidden />
           </label>
           <div class="menu-sep"></div>
+          <button class="menu-item" id="btnCopySlot">Copy Profile / Layer...</button>
+          <button class="menu-item" id="btnResetLocalProfiles">Reset Local Profiles</button>
+          <div class="menu-sep"></div>
           <div class="menu-layout-row">
             <span class="menu-sublabel">Layout</span>
             <div class="seg-group">
@@ -66,6 +70,7 @@
             </div>
           </div>
           <div class="menu-sep"></div>
+          <button class="menu-item" id="btnProbeBoard">Probe Board (VID:PID)</button>
           <button class="menu-item" id="btnToggleLog">Toggle HID Log</button>
         </div>
       </div>
@@ -395,6 +400,27 @@
           <div class="hw-info-grid mono" id="hwDeviceInfo">Probing USB...</div>
         </div>
 
+        <div class="card" id="cardKeyTester">
+          <div class="card-head">
+            <h2>Key &amp; Chatter Test</h2>
+            <div class="head-right">
+              <button class="btn btn-ghost btn-xs" id="btnKeyTestReset">Reset</button>
+              <label class="switch">
+                <input type="checkbox" id="toggleKeyTest" />
+                <span class="switch-track"></span>
+              </label>
+            </div>
+          </div>
+          <p class="hint">Enable and press keys to verify matrix switches and flag double-press chatter (&lt;20 ms).</p>
+          <div class="poll-stats">
+            <div class="stat-box"><span class="stat-lbl">Tested</span><strong class="mono" id="ktTested">0 / 104</strong></div>
+            <div class="stat-box"><span class="stat-lbl">Presses</span><strong class="mono" id="ktPresses">0</strong></div>
+            <div class="stat-box"><span class="stat-lbl">Last Key</span><strong class="mono" id="ktLastKey">--</strong></div>
+            <div class="stat-box" id="ktChatterBox"><span class="stat-lbl">Chatter</span><strong class="mono" id="ktChatter">0</strong></div>
+          </div>
+          <div class="hint mono kt-alert" id="ktAlert" hidden></div>
+        </div>
+
         <div class="card" id="cardRawPolling">
           <div class="card-head">
             <h2>Raw Polling Test</h2>
@@ -482,11 +508,67 @@
     <pre class="log-body mono" id="logBody"></pre>
   </section>
 
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modal-head">
+        <strong id="modalTitle">Dialog</strong>
+        <button class="btn btn-ghost btn-xs" id="modalClose">Close</button>
+      </div>
+
+      <div class="modal-section" id="modalSectionProbe" hidden>
+        <p class="hint" id="probeSummary">Copy this block into a Board Support issue on GitHub to help add ISO, Wireless, or new board revisions.</p>
+        <pre class="modal-code mono" id="probeOutput"></pre>
+        <div class="modal-actions">
+          <button class="btn btn-secondary btn-sm" id="btnCopyProbe">Copy Report</button>
+          <a class="btn btn-primary btn-sm" href="https://github.com/patr0nu5/gmmk3-he-studio/issues/new?template=board-support.md" target="_blank" rel="noopener">Open Board Support Issue</a>
+        </div>
+      </div>
+
+      <div class="modal-section" id="modalSectionUdev" hidden>
+        <p class="hint">Linux requires a udev rule so Chromium can open hidraw interfaces without root. Run this once in a terminal, then unplug and replug your keyboard:</p>
+        <pre class="modal-code mono" id="udevCmd">printf 'KERNEL=="hidraw*", ATTRS{idVendor}=="342d", MODE="0666", TAG+="uaccess"\nKERNEL=="hidraw*", ATTRS{idVendor}=="3794", MODE="0666", TAG+="uaccess"\n' | sudo tee /etc/udev/rules.d/99-gmmk3-he.rules &amp;&amp; sudo udevadm control --reload-rules &amp;&amp; sudo udevadm trigger</pre>
+        <div class="modal-actions">
+          <button class="btn btn-primary btn-sm" id="btnCopyUdev">Copy Command</button>
+        </div>
+      </div>
+
+      <div class="modal-section" id="modalSectionCopy" hidden>
+        <p class="hint" id="copySourceLbl">Copy settings from the active slot to another profile or layer.</p>
+        <div class="field">
+          <label>What to Copy</label>
+          <select id="copyScope">
+            <option value="layer">Current Layer (Actuation + Keybindings + Performance)</option>
+            <option value="profile">Entire Profile (Lighting + All 3 Layers)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Target Profile</label>
+          <select id="copyTargetProfile">
+            <option value="0">Profile 1</option>
+            <option value="1">Profile 2</option>
+            <option value="2">Profile 3</option>
+          </select>
+        </div>
+        <div class="field" id="copyTargetLayerWrap">
+          <label>Target Layer</label>
+          <select id="copyTargetLayer">
+            <option value="0">Layer 1</option>
+            <option value="1">Layer 2</option>
+            <option value="2">Layer 3</option>
+          </select>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary btn-sm" id="btnConfirmCopy">Copy Slot</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="keyboard-layout.js"></script>
-  <script src="protocol.js"></script>
-  <script src="webhid-backend.js"></script>
-  <script src="app.js"></script>
+  <script src="keyboard-layout.js?v=1.3.0"></script>
+  <script src="protocol.js?v=1.3.0"></script>
+  <script src="webhid-backend.js?v=1.3.0"></script>
+  <script src="app.js?v=1.3.0"></script>
 </body>
 </html>

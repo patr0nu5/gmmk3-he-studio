@@ -108,6 +108,8 @@ app.MapGet("/api/status", async (HidTransport hid, RawInputMonitor raw, bool? fw
     return Results.Ok(status);
 });
 
+app.MapGet("/api/hardware/probe", (HidTransport hid) => Results.Ok(hid.ProbeGloriousDevices()));
+
 app.MapPost("/api/hardware/sync", async (HidTransport hid, RawInputMonitor raw, ProfileStore store, EventBus bus, CancellationToken ct) =>
 {
     var status = await hid.GetStatusAsync(queryFirmware: true, queryFlash: true, ct);
@@ -185,6 +187,11 @@ app.MapGet("/api/profiles", (ProfileStore store) =>
 app.MapPut("/api/profiles", (StudioData data, ProfileStore store) =>
 {
     return Results.Ok(store.Save(data));
+});
+
+app.MapPost("/api/profiles/reset", (ProfileStore store) =>
+{
+    return Results.Ok(store.Save(ProfileStore.CreateDefaultData()));
 });
 
 app.MapGet("/api/export", (ProfileStore store) =>

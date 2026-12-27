@@ -149,6 +149,29 @@ public static class Protocol
         ["None"] = 0
     };
 
+    public static readonly IReadOnlyDictionary<string, byte[]> SpecialKeyCodeMap = new Dictionary<string, byte[]>(StringComparer.Ordinal)
+    {
+        ["MediaPlayPause"] = [3, 0, 205, 0],
+        ["MediaStop"] = [3, 0, 183, 0],
+        ["MediaMute"] = [3, 0, 226, 0],
+        ["MediaVolumeUp"] = [3, 0, 233, 0],
+        ["MediaVolumeDown"] = [3, 0, 234, 0],
+        ["MediaTrackNext"] = [3, 0, 181, 0],
+        ["MediaTrackPrevious"] = [3, 0, 182, 0],
+        ["MediaPlayer"] = [3, 0, 131, 1],
+        ["MouseScrollUp"] = [1, 0, 248, 255],
+        ["MouseScrollDown"] = [1, 0, 248, 1],
+        ["ProfileCycleUp"] = [8, 0, 2, 0],
+        ["ProfileCycleDown"] = [8, 0, 1, 0],
+        ["LayerCycleUp"] = [8, 0, 4, 0],
+        ["LayerCycleDown"] = [8, 0, 3, 0],
+        ["LedBrightnessUp"] = [13, 2, 1, 0],
+        ["LedBrightnessDown"] = [13, 2, 2, 0]
+    };
+
+    public static bool IsValidOutputKey(string? key) =>
+        !string.IsNullOrEmpty(key) && (HidKeyCodeMap.ContainsKey(key) || SpecialKeyCodeMap.ContainsKey(key));
+
     public static readonly IReadOnlyDictionary<string, byte> EffectMap = new Dictionary<string, byte>(StringComparer.OrdinalIgnoreCase)
     {
         ["LEDOFF"] = 0,
@@ -338,30 +361,31 @@ public static class Protocol
                     .ToList();
 
                 layer.Keybindings.Remaps = layer.Keybindings.Remaps
-                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && !string.IsNullOrEmpty(r.TargetKey) && PhysicalKeyMap.ContainsKey(r.SourceKey) && HidKeyCodeMap.ContainsKey(r.TargetKey))
+                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && PhysicalKeyMap.ContainsKey(r.SourceKey) && IsValidOutputKey(r.TargetKey))
                     .GroupBy(r => r.SourceKey)
                     .Select(g =>
                     {
                         var last = g.Last();
-                        if (!string.IsNullOrEmpty(last.Modifier1) && !HidKeyCodeMap.ContainsKey(last.Modifier1)) last.Modifier1 = null;
-                        if (!string.IsNullOrEmpty(last.Modifier2) && !HidKeyCodeMap.ContainsKey(last.Modifier2)) last.Modifier2 = null;
+                        bool allowMods = !SpecialKeyCodeMap.ContainsKey(last.TargetKey) && last.TargetKey != "None" && !last.TargetKey.StartsWith("Mouse", StringComparison.Ordinal);
+                        if (!allowMods || string.IsNullOrEmpty(last.Modifier1) || !HidKeyCodeMap.ContainsKey(last.Modifier1)) last.Modifier1 = null;
+                        if (!allowMods || string.IsNullOrEmpty(last.Modifier2) || !HidKeyCodeMap.ContainsKey(last.Modifier2)) last.Modifier2 = null;
                         return last;
                     })
                     .ToList();
                 layer.Keybindings.ModTaps = layer.Keybindings.ModTaps
-                    .Where(m => m is not null && !string.IsNullOrEmpty(m.TriggerKey) && !string.IsNullOrEmpty(m.TapKey) && PhysicalKeyMap.ContainsKey(m.TriggerKey) && HidKeyCodeMap.ContainsKey(m.TapKey))
+                    .Where(m => m is not null && !string.IsNullOrEmpty(m.TriggerKey) && PhysicalKeyMap.ContainsKey(m.TriggerKey) && IsValidOutputKey(m.TapKey))
                     .GroupBy(m => m.TriggerKey)
                     .Select(g =>
                     {
                         var last = g.Last();
                         last.HoldTimeoutMs = Math.Clamp(last.HoldTimeoutMs, 10, 1000);
-                        if (!string.IsNullOrEmpty(last.HoldKey) && !HidKeyCodeMap.ContainsKey(last.HoldKey))
+                        if (!IsValidOutputKey(last.HoldKey))
                             last.HoldKey = HidKeyCodeMap.ContainsKey(last.TriggerKey) ? last.TriggerKey : last.TapKey;
                         return last;
                     })
                     .ToList();
                 layer.Keybindings.Toggles = layer.Keybindings.Toggles
-                    .Where(t => t is not null && !string.IsNullOrEmpty(t.TriggerKey) && !string.IsNullOrEmpty(t.ToggleKey) && PhysicalKeyMap.ContainsKey(t.TriggerKey) && HidKeyCodeMap.ContainsKey(t.ToggleKey) && HidKeyCodeMap.ContainsKey(t.TriggerKey))
+                    .Where(t => t is not null && !string.IsNullOrEmpty(t.TriggerKey) && PhysicalKeyMap.ContainsKey(t.TriggerKey) && IsValidOutputKey(t.ToggleKey) && HidKeyCodeMap.ContainsKey(t.TriggerKey))
                     .GroupBy(t => t.TriggerKey)
                     .Select(g =>
                     {
@@ -378,7 +402,7 @@ public static class Protocol
                         var last = g.Last();
                         last.StageOneMm = Math.Round(Math.Clamp(last.StageOneMm, 0.5, 2.5), 1);
                         static DksPointAction? CleanPt(DksPointAction? pt) =>
-                            pt is not null && !string.IsNullOrEmpty(pt.Key) && HidKeyCodeMap.ContainsKey(pt.Key) ? pt : null;
+                            pt is not null && IsValidOutputKey(pt.Key) ? pt : null;
                         last.StageOnePress = CleanPt(last.StageOnePress);
                         last.StageTwoPress = CleanPt(last.StageTwoPress);
                         last.StageTwoRelease = CleanPt(last.StageTwoRelease);
@@ -392,6 +416,11 @@ public static class Protocol
 
     public static byte[] EncodeDeviceKeyCode(string? targetKey, string? modifier1 = null, string? modifier2 = null)
     {
+        if (!string.IsNullOrEmpty(targetKey) && SpecialKeyCodeMap.TryGetValue(targetKey, out byte[]? special))
+        {
+            return [special[0], special[1], special[2], special[3]];
+        }
+
         byte mapped = 0;
         bool isMouse = false;
         if (!string.IsNullOrEmpty(targetKey))

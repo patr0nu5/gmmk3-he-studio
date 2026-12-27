@@ -205,6 +205,12 @@
       return true;
     }
 
+    function isLinuxHost() {
+      const ua = typeof navigator !== "undefined" ? (navigator.userAgent || "") : "";
+      const plat = typeof navigator !== "undefined" ? (navigator.platform || "") : "";
+      return /Linux/i.test(`${ua} ${plat}`) && !/Android/i.test(ua);
+    }
+
     async function requestConnect() {
       if (!("hid" in navigator)) {
         throw new Error("WebHID is not supported in this browser. Use Chrome, Edge, Brave, or Opera.");
@@ -214,14 +220,125 @@
       const dev = picked.find(d => hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) || picked[0];
       const spec = P.findSupportedSpec(dev.vendorId, dev.productId);
       if (!spec) throw new Error("Unsupported HID device selected.");
-      await ensureOpen(dev);
-      await closeQuietly(dev);
+      try {
+        await ensureOpen(dev);
+        await closeQuietly(dev);
+      } catch (err) {
+        if (isLinuxHost()) {
+          const wrapped = new Error("Linux blocked hidraw access. Add the udev rule for Glorious VIDs (0x342D / 0x3794) and replug the keyboard.");
+          wrapped.isLinuxUdev = true;
+          throw wrapped;
+        }
+        throw err;
+      }
       manualDisconnect = false;
       featureDev = dev;
       connectedSpec = spec;
       await bindPairedDevices(dev);
       log(`WebHID connected: ${spec.name} (${spec.filter})`);
       return true;
+    }
+
+    async function probeUnsupportedBoard() {
+      if (!("hid" in navigator)) {
+        throw new Error("WebHID is not supported in this browser. Use Chrome, Edge, Brave, or Opera.");
+      }
+      const picked = await navigator.hid.requestDevice({
+        filters: [{ vendorId: 0x342D }, { vendorId: 0x3794 }]
+      });
+      if (!picked || picked.length === 0) return null;
+
+      const allPaired = await navigator.hid.getDevices().catch(() => []);
+      const pickedKeys = new Set(picked.map(d => `${d.vendorId}:${d.productId}`));
+      const grouped = new Map();
+
+      const addDev = (d) => {
+        const key = `${d.vendorId}:${d.productId}`;
+        if (!pickedKeys.has(key)) return;
+        const vidHex = d.vendorId.toString(16).toUpperCase().padStart(4, "0");
+        const pidHex = d.productId.toString(16).toUpperCase().padStart(4, "0");
+        const vidPid = `0x${vidHex}:0x${pidHex}`;
+        const spec = P.findSupportedSpec(d.vendorId, d.productId);
+        if (!grouped.has(key)) {
+          grouped.set(key, {
+            vidPid,
+            productName: d.productName || "Glorious HID Device",
+            supported: Boolean(spec),
+            knownModel: spec ? spec.name : null,
+            collections: [],
+            featureDevice: null
+          });
+        }
+        const entry = grouped.get(key);
+        for (const c of (d.collections || [])) {
+          const up = `0x${(c.usagePage || 0).toString(16).toUpperCase().padStart(4, "0")}`;
+          const u = `0x${(c.usage || 0).toString(16).toUpperCase().padStart(4, "0")}`;
+          const fLen = Array.isArray(c.featureReports) && c.featureReports.length > 0
+            ? Math.max(...c.featureReports.map(r => (r.items || []).reduce((acc, it) => acc + Math.ceil(((it.reportSize || 0) * (it.reportCount || 0)) / 8), 0)))
+            : 0;
+          const iLen = Array.isArray(c.inputReports) && c.inputReports.length > 0
+            ? Math.max(...c.inputReports.map(r => (r.items || []).reduce((acc, it) => acc + Math.ceil(((it.reportSize || 0) * (it.reportCount || 0)) / 8), 0)))
+            : 0;
+          const oLen = Array.isArray(c.outputReports) && c.outputReports.length > 0
+            ? Math.max(...c.outputReports.map(r => (r.items || []).reduce((acc, it) => acc + Math.ceil(((it.reportSize || 0) * (it.reportCount || 0)) / 8), 0)))
+            : 0;
+          if (!entry.collections.some(x => x.usagePage === up && x.usage === u && x.featureBytes === fLen && x.inputBytes === iLen)) {
+            entry.collections.push({ usagePage: up, usage: u, featureBytes: fLen, inputBytes: iLen, outputBytes: oLen });
+          }
+        }
+        if (!entry.featureDevice && hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) {
+          entry.featureDevice = d;
+        }
+      };
+
+      for (const d of picked) addDev(d);
+      for (const d of allPaired) addDev(d);
+
+      const fwLines = [];
+      for (const entry of grouped.values()) {
+        if (!entry.featureDevice) continue;
+        const fdev = entry.featureDevice;
+        await enqueueIo(async () => {
+          try {
+            await ensureOpen(fdev);
+            const readOne = async (op) => {
+              await fdev.sendFeatureReport(0, P.buildGetFwVersion(op).subarray(1));
+              await sleep(120);
+              const view = await fdev.receiveFeatureReport(0);
+              return P.parseFwVersionResponse(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+            };
+            const versions = [await readOne(0xF0), await readOne(0x80), await readOne(0xAE)].filter(Boolean);
+            if (versions.length > 0) fwLines.push(`${entry.vidPid}: ${versions.join(" / ")}`);
+          } catch {
+          } finally {
+            if (fdev !== featureDev || !vizActive) await closeQuietly(fdev);
+          }
+        });
+      }
+
+      const devices = Array.from(grouped.values()).map(({ featureDevice, ...rest }) => rest);
+      const lines = [
+        "### Board Probe (WebHID)",
+        `- Platform: ${navigator.platform || "Unknown"}`,
+        `- Browser: ${navigator.userAgent || "Unknown"}`
+      ];
+      for (const d of devices) {
+        lines.push(`- Device: \`${d.productName}\` (\`${d.vidPid}\`) - ${d.supported ? `Supported (${d.knownModel})` : "Not yet mapped"}`);
+        for (const c of d.collections) {
+          lines.push(`  - \`UP=${c.usagePage} U=${c.usage}\` (Feature=${c.featureBytes}B, Input=${c.inputBytes}B, Output=${c.outputBytes}B)`);
+        }
+      }
+      if (fwLines.length > 0) {
+        lines.push(`- Firmware: ${fwLines.join("; ")}`);
+      }
+      const report = lines.join("\n");
+      log(`Board probe completed (${devices.length} device(s)).`);
+      return {
+        success: true,
+        message: `Probed ${devices.length} Glorious HID device(s).`,
+        devices,
+        issueMarkdown: report
+      };
     }
 
     async function disconnect() {
@@ -542,6 +659,34 @@
         .sort((a, b) => (Number(a.order ?? 99) - Number(b.order ?? 99)))
         .slice(0, 3);
       const data = P.createDefaultStudioData();
+      const normalizeCoreKey = (raw) => {
+        if (!raw) return null;
+        const aliases = {
+          Multimedia_Fun_0: "MediaPlayer", OpenMediaPlayer: "MediaPlayer",
+          Multimedia_Fun_1: "MediaPlayPause", PlayPause: "MediaPlayPause",
+          Multimedia_Fun_4: "MediaStop", Stop: "MediaStop",
+          Multimedia_Fun_5: "MediaMute", Mute: "MediaMute", AudioVolumeMute: "MediaMute",
+          Multimedia_Fun_6: "MediaVolumeUp", VolumeUp: "MediaVolumeUp", AudioVolumeUp: "MediaVolumeUp", Volume_Increase: "MediaVolumeUp",
+          Multimedia_Fun_7: "MediaVolumeDown", VolumeDown: "MediaVolumeDown", AudioVolumeDown: "MediaVolumeDown", Volume_Decrease: "MediaVolumeDown",
+          Multimedia_Fun_8: "MediaTrackNext", NextTrack: "MediaTrackNext",
+          Multimedia_Fun_9: "MediaTrackPrevious", PreviousTrack: "MediaTrackPrevious",
+          KEYBOARD_Fun_10: "ProfileCycleUp", ProfileCycleUp: "ProfileCycleUp",
+          KEYBOARD_Fun_11: "ProfileCycleDown", ProfileCycleDown: "ProfileCycleDown",
+          KEYBOARD_Fun_12: "LayerCycleUp", LayerCycleUp: "LayerCycleUp",
+          KEYBOARD_Fun_13: "LayerCycleDown", LayerCycleDown: "LayerCycleDown",
+          LED_Brightness_Increase: "LedBrightnessUp",
+          LED_Brightness_Decrease: "LedBrightnessDown",
+          MOUSE_Fun_14: "MouseLeft", mouse_left: "MouseLeft",
+          MOUSE_Fun_15: "MouseRight", mouse_right: "MouseRight",
+          MOUSE_Fun_16: "MouseMiddle", mouse_middle: "MouseMiddle",
+          MOUSE_Fun_17: "MouseBack", mouse_back: "MouseBack",
+          MOUSE_Fun_18: "MouseForward", mouse_forward: "MouseForward",
+          MOUSE_Fun_19: "MouseScrollUp", MouseScrollUp: "MouseScrollUp",
+          MOUSE_Fun_20: "MouseScrollDown", MouseScrollDown: "MouseScrollDown"
+        };
+        return Object.prototype.hasOwnProperty.call(aliases, raw) ? aliases[raw] : raw;
+      };
+      const hasOut = (k) => P.isValidOutputKey(k);
 
       for (let pIdx = 0; pIdx < selected.length && pIdx < 3; pIdx++) {
         const src = selected[pIdx];
@@ -625,9 +770,9 @@
             if (Array.isArray(he.keyBindings_modTap)) {
               for (const item of he.keyBindings_modTap) {
                 const trigger = item && item.triggerKeyIdentifier;
-                const tap = extractCoreKeyId(item, "tapAction");
-                const hold = extractCoreKeyId(item, "holdAction") || trigger;
-                if (hasPhys(trigger) && hasHid(tap) && hasHid(hold)) {
+                const tap = normalizeCoreKey(extractCoreKeyId(item, "tapAction"));
+                const hold = normalizeCoreKey(extractCoreKeyId(item, "holdAction")) || trigger;
+                if (hasPhys(trigger) && hasOut(tap) && hasOut(hold)) {
                   dstLayer.keybindings.modTaps.push({
                     triggerKey: trigger,
                     tapKey: tap,
@@ -640,8 +785,8 @@
             if (Array.isArray(he.keyBindings_toggle)) {
               for (const item of he.keyBindings_toggle) {
                 const trigger = item && item.triggerKeyIdentifier;
-                const action = extractCoreKeyId(item, "toggleAction");
-                if (hasPhys(trigger) && hasHid(trigger) && hasHid(action)) {
+                const action = normalizeCoreKey(extractCoreKeyId(item, "toggleAction"));
+                if (hasPhys(trigger) && hasHid(trigger) && hasOut(action)) {
                   dstLayer.keybindings.toggles.push({
                     triggerKey: trigger,
                     toggleKey: action,
@@ -656,8 +801,8 @@
                 if (!hasPhys(trigger) || !item.keys || typeof item.keys !== "object") continue;
                 const readPt = (slot) => {
                   const pt = item.keys[slot];
-                  const k = pt && (pt.keyIdentifier || pt.key);
-                  return hasHid(k) ? { key: k, continuous: Boolean(pt.continuous) } : null;
+                  const k = normalizeCoreKey(pt && (pt.keyIdentifier || pt.key || pt.bindingValue));
+                  return hasOut(k) ? { key: k, continuous: Boolean(pt.continuous) } : null;
                 };
                 const dks = {
                   triggerKey: trigger,
@@ -677,8 +822,9 @@
           const bound = srcLayer.keybindingData && Array.isArray(srcLayer.keybindingData.boundKeys) ? srcLayer.keybindingData.boundKeys : [];
           for (const item of bound) {
             const source = item && item.componentIdentifier;
-            const targetKey = item && item.target && (item.target.keyIdentifier || item.target.key);
-            if (hasPhys(source) && hasHid(targetKey)) {
+            const rawTarget = item && item.target && (item.target.keyIdentifier || item.target.key || item.target.bindingValue);
+            const targetKey = normalizeCoreKey(rawTarget);
+            if (hasPhys(source) && P.isValidOutputKey(targetKey)) {
               dstLayer.keybindings.remaps.push({ sourceKey: source, targetKey, modifier1: null, modifier2: null });
             }
           }
@@ -737,6 +883,7 @@
 
       if (method === "GET" && route === "/api/profiles") return loadData();
       if (method === "PUT" && route === "/api/profiles") return saveData(body);
+      if (method === "POST" && route === "/api/profiles/reset") return saveData(P.createDefaultStudioData());
       if (method === "POST" && route === "/api/import") return importProfiles(body);
       if (method === "GET" && route === "/api/logs") return [...recentLogs];
       if (method === "GET" && route === "/api/polling") {
@@ -996,6 +1143,7 @@
       send: (method, path, body) => handleRequest(method, path, body),
       connect: requestConnect,
       disconnect,
+      probeUnsupportedBoard,
       exportProfiles,
       subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
       isConnected: () => Boolean(featureDev && connectedSpec)

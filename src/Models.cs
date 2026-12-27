@@ -251,3 +251,29 @@ public sealed class RawPollingStatsDto
     public Dictionary<string, int> Buckets { get; set; } = new();
     public List<double> RecentDeltasMs { get; set; } = [];
 }
+
+public sealed class HidProbeCollectionDto
+{
+    public string UsagePage { get; set; } = "";
+    public string Usage { get; set; } = "";
+    public int FeatureBytes { get; set; }
+    public int InputBytes { get; set; }
+    public int OutputBytes { get; set; }
+}
+
+public sealed class HidProbeDeviceDto
+{
+    public string VidPid { get; set; } = "";
+    public string ProductName { get; set; } = "";
+    public bool Supported { get; set; }
+    public string? KnownModel { get; set; }
+    public List<HidProbeCollectionDto> Collections { get; set; } = [];
+}
+
+public sealed class HardwareProbeResultDto
+{
+    public bool Success { get; set; }
+    public string Message { get; set; } = "";
+    public List<HidProbeDeviceDto> Devices { get; set; } = [];
+    public string IssueMarkdown { get; set; } = "";
+}

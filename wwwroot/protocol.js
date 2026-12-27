@@ -132,6 +132,32 @@
     None: 0
   };
 
+  const SPECIAL_KEY_CODE_MAP = {
+    MediaPlayPause: [3, 0, 205, 0],
+    MediaStop: [3, 0, 183, 0],
+    MediaMute: [3, 0, 226, 0],
+    MediaVolumeUp: [3, 0, 233, 0],
+    MediaVolumeDown: [3, 0, 234, 0],
+    MediaTrackNext: [3, 0, 181, 0],
+    MediaTrackPrevious: [3, 0, 182, 0],
+    MediaPlayer: [3, 0, 131, 1],
+    MouseScrollUp: [1, 0, 248, 255],
+    MouseScrollDown: [1, 0, 248, 1],
+    ProfileCycleUp: [8, 0, 2, 0],
+    ProfileCycleDown: [8, 0, 1, 0],
+    LayerCycleUp: [8, 0, 4, 0],
+    LayerCycleDown: [8, 0, 3, 0],
+    LedBrightnessUp: [13, 2, 1, 0],
+    LedBrightnessDown: [13, 2, 2, 0]
+  };
+
+  function isValidOutputKey(key) {
+    return typeof key === "string" && key.length > 0 && (
+      Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, key) ||
+      Object.prototype.hasOwnProperty.call(SPECIAL_KEY_CODE_MAP, key)
+    );
+  }
+
   const EFFECT_MAP = {
     ledoff: 0,
     none: 0,
@@ -271,6 +297,9 @@
   }
 
   function encodeDeviceKeyCode(targetKey, modifier1 = null, modifier2 = null) {
+    if (targetKey && Object.prototype.hasOwnProperty.call(SPECIAL_KEY_CODE_MAP, targetKey)) {
+      return new Uint8Array(SPECIAL_KEY_CODE_MAP[targetKey]);
+    }
     let mapped = 0;
     let isMouse = false;
     if (targetKey) {
@@ -737,23 +766,25 @@
         layer.keybindings = isPlainObj(layer.keybindings) ? layer.keybindings : {};
         const hasPhys = (k) => Object.prototype.hasOwnProperty.call(PHYSICAL_KEY_MAP_100, k);
         const hasHid = (k) => Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, k);
+        const hasOut = (k) => isValidOutputKey(k);
 
         const rMap = new Map();
         for (const r of (Array.isArray(layer.keybindings.remaps) ? layer.keybindings.remaps : [])) {
-          if (!r || !hasPhys(r.sourceKey) || !hasHid(r.targetKey)) continue;
+          if (!r || !hasPhys(r.sourceKey) || !hasOut(r.targetKey)) continue;
+          const allowMods = !Object.prototype.hasOwnProperty.call(SPECIAL_KEY_CODE_MAP, r.targetKey) && r.targetKey !== "None" && !r.targetKey.startsWith("Mouse");
           rMap.set(r.sourceKey, {
             sourceKey: r.sourceKey,
             targetKey: r.targetKey,
-            modifier1: r.modifier1 && hasHid(r.modifier1) ? r.modifier1 : null,
-            modifier2: r.modifier2 && hasHid(r.modifier2) ? r.modifier2 : null
+            modifier1: allowMods && r.modifier1 && hasHid(r.modifier1) ? r.modifier1 : null,
+            modifier2: allowMods && r.modifier2 && hasHid(r.modifier2) ? r.modifier2 : null
           });
         }
         layer.keybindings.remaps = Array.from(rMap.values());
 
         const mtMap = new Map();
         for (const m of (Array.isArray(layer.keybindings.modTaps) ? layer.keybindings.modTaps : [])) {
-          if (!m || !hasPhys(m.triggerKey) || !hasHid(m.tapKey)) continue;
-          const holdKey = m.holdKey && hasHid(m.holdKey) ? m.holdKey : (hasHid(m.triggerKey) ? m.triggerKey : m.tapKey);
+          if (!m || !hasPhys(m.triggerKey) || !hasOut(m.tapKey)) continue;
+          const holdKey = m.holdKey && hasOut(m.holdKey) ? m.holdKey : (hasHid(m.triggerKey) ? m.triggerKey : m.tapKey);
           mtMap.set(m.triggerKey, {
             triggerKey: m.triggerKey,
             tapKey: m.tapKey,
@@ -765,7 +796,7 @@
 
         const tgMap = new Map();
         for (const t of (Array.isArray(layer.keybindings.toggles) ? layer.keybindings.toggles : [])) {
-          if (!t || !hasPhys(t.triggerKey) || !hasHid(t.toggleKey) || !hasHid(t.triggerKey)) continue;
+          if (!t || !hasPhys(t.triggerKey) || !hasOut(t.toggleKey) || !hasHid(t.triggerKey)) continue;
           tgMap.set(t.triggerKey, {
             triggerKey: t.triggerKey,
             toggleKey: t.toggleKey,
@@ -775,7 +806,7 @@
         layer.keybindings.toggles = Array.from(tgMap.values());
 
         const dksMap = new Map();
-        const cleanPt = (pt) => (pt && pt.key && hasHid(pt.key) ? { key: pt.key, continuous: Boolean(pt.continuous) } : null);
+        const cleanPt = (pt) => (pt && pt.key && hasOut(pt.key) ? { key: pt.key, continuous: Boolean(pt.continuous) } : null);
         for (const d of (Array.isArray(layer.keybindings.dks) ? layer.keybindings.dks : [])) {
           if (!d || !hasPhys(d.triggerKey)) continue;
           const s1 = Number(d.stageOneMm);
@@ -816,11 +847,13 @@
     PHYSICAL_KEY_MAP_75,
     PHYSICAL_KEY_MAP_65,
     HID_KEY_CODE_MAP,
+    SPECIAL_KEY_CODE_MAP,
     EFFECT_MAP,
     REVERSE_EFFECT_MAP,
     MULTICOLOR_ONLY_EFFECTS,
     ACTUATION_MODE_NAMES,
     POLLING_RATE_MAP,
+    isValidOutputKey,
     getPhysicalKeyMap,
     getBadgeLedIndex,
     findSupportedSpec,

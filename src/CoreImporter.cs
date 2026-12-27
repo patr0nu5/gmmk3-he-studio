@@ -270,15 +270,15 @@ public static class CoreImporter
                                 foreach (var item in mtArr.EnumerateArray())
                                 {
                                     string? trigger = GetString(item, "triggerKeyIdentifier");
-                                    string? tap = ExtractKeyIdentifier(item, "tapAction");
-                                    string? hold = ExtractKeyIdentifier(item, "holdAction") ?? trigger;
-                                    if (IsValidTriggerAndTarget(trigger, tap) && !string.IsNullOrEmpty(hold) && Protocol.HidKeyCodeMap.ContainsKey(hold))
+                                    string? tap = NormalizeCoreOutputKey(ExtractKeyIdentifier(item, "tapAction"));
+                                    string? hold = NormalizeCoreOutputKey(ExtractKeyIdentifier(item, "holdAction")) ?? trigger;
+                                    if (IsValidTriggerAndTarget(trigger, tap) && Protocol.IsValidOutputKey(hold))
                                     {
                                         dstLayer.Keybindings.ModTaps.Add(new ModTapBinding
                                         {
                                             TriggerKey = trigger!,
                                             TapKey = tap!,
-                                            HoldKey = hold,
+                                            HoldKey = hold!,
                                             HoldTimeoutMs = Math.Clamp(GetInt(item, "holdTimeout", 200), 10, 1000)
                                         });
                                         bindingsCount++;
@@ -291,7 +291,7 @@ public static class CoreImporter
                                 foreach (var item in tgArr.EnumerateArray())
                                 {
                                     string? trigger = GetString(item, "triggerKeyIdentifier");
-                                    string? action = ExtractKeyIdentifier(item, "toggleAction");
+                                    string? action = NormalizeCoreOutputKey(ExtractKeyIdentifier(item, "toggleAction"));
                                     if (IsValidTriggerAndTarget(trigger, action) && Protocol.HidKeyCodeMap.ContainsKey(trigger!))
                                     {
                                         dstLayer.Keybindings.Toggles.Add(new ToggleBinding
@@ -346,8 +346,8 @@ public static class CoreImporter
                                     continue;
                                 if (!item.TryGetProperty("target", out var tgt) || tgt.ValueKind != JsonValueKind.Object)
                                     continue;
-                                string? targetKey = GetString(tgt, "keyIdentifier") ?? GetString(tgt, "key");
-                                if (string.IsNullOrWhiteSpace(targetKey) || !Protocol.HidKeyCodeMap.ContainsKey(targetKey))
+                                string? targetKey = NormalizeCoreOutputKey(GetString(tgt, "keyIdentifier") ?? GetString(tgt, "key") ?? GetString(tgt, "bindingValue"));
+                                if (string.IsNullOrWhiteSpace(targetKey) || !Protocol.IsValidOutputKey(targetKey))
                                     continue;
 
                                 dstLayer.Keybindings.Remaps.Add(new RemapBinding
@@ -385,18 +385,47 @@ public static class CoreImporter
         }
     }
 
+    private static string? NormalizeCoreOutputKey(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        return raw switch
+        {
+            "Multimedia_Fun_0" or "OpenMediaPlayer" => "MediaPlayer",
+            "Multimedia_Fun_1" or "PlayPause" => "MediaPlayPause",
+            "Multimedia_Fun_4" or "Stop" => "MediaStop",
+            "Multimedia_Fun_5" or "Mute" or "AudioVolumeMute" => "MediaMute",
+            "Multimedia_Fun_6" or "VolumeUp" or "AudioVolumeUp" or "Volume_Increase" => "MediaVolumeUp",
+            "Multimedia_Fun_7" or "VolumeDown" or "AudioVolumeDown" or "Volume_Decrease" => "MediaVolumeDown",
+            "Multimedia_Fun_8" or "NextTrack" => "MediaTrackNext",
+            "Multimedia_Fun_9" or "PreviousTrack" => "MediaTrackPrevious",
+            "KEYBOARD_Fun_10" or "ProfileCycleUp" => "ProfileCycleUp",
+            "KEYBOARD_Fun_11" or "ProfileCycleDown" => "ProfileCycleDown",
+            "KEYBOARD_Fun_12" or "LayerCycleUp" => "LayerCycleUp",
+            "KEYBOARD_Fun_13" or "LayerCycleDown" => "LayerCycleDown",
+            "LED_Brightness_Increase" => "LedBrightnessUp",
+            "LED_Brightness_Decrease" => "LedBrightnessDown",
+            "MOUSE_Fun_14" or "mouse_left" => "MouseLeft",
+            "MOUSE_Fun_15" or "mouse_right" => "MouseRight",
+            "MOUSE_Fun_16" or "mouse_middle" => "MouseMiddle",
+            "MOUSE_Fun_17" or "mouse_back" => "MouseBack",
+            "MOUSE_Fun_18" or "mouse_forward" => "MouseForward",
+            "MOUSE_Fun_19" or "MouseScrollUp" => "MouseScrollUp",
+            "MOUSE_Fun_20" or "MouseScrollDown" => "MouseScrollDown",
+            _ => raw
+        };
+    }
+
     private static bool IsValidTriggerAndTarget(string? trigger, string? target) =>
         !string.IsNullOrWhiteSpace(trigger) &&
-        !string.IsNullOrWhiteSpace(target) &&
         Protocol.PhysicalKeyMap.ContainsKey(trigger) &&
-        Protocol.HidKeyCodeMap.ContainsKey(target);
+        Protocol.IsValidOutputKey(target);
 
     private static DksPointAction? ReadDksPoint(JsonElement keysObj, string slot)
     {
         if (!keysObj.TryGetProperty(slot, out var pt) || pt.ValueKind != JsonValueKind.Object)
             return null;
-        string? key = GetString(pt, "keyIdentifier") ?? GetString(pt, "key");
-        if (string.IsNullOrWhiteSpace(key) || !Protocol.HidKeyCodeMap.ContainsKey(key))
+        string? key = NormalizeCoreOutputKey(GetString(pt, "keyIdentifier") ?? GetString(pt, "key") ?? GetString(pt, "bindingValue"));
+        if (string.IsNullOrWhiteSpace(key) || !Protocol.IsValidOutputKey(key))
             return null;
         return new DksPointAction
         {

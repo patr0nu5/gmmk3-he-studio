@@ -439,10 +439,58 @@ void AssertEq<T>(T expected, T actual, string name)
     dirty.Profiles[0].PerKeyLighting.Keys.Add(new PerKeyLedEntry { Key = null!, Color = "#FF0000" });
     dirty.Profiles[0].Layers[0].Actuation.PerKey.Add(new PerKeyActuationConfig { Key = null!, PressMm = 1.0 });
     dirty.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = null!, TargetKey = null! });
+    dirty.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = "F12", TargetKey = "MediaVolumeUp", Modifier1 = "ControlLeft" });
+    dirty.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = "CapsLock", TargetKey = "None", Modifier1 = "ShiftLeft" });
     Protocol.SanitizeStudioData(dirty);
     AssertEq("NormallyOn", dirty.Profiles[0].BaseLighting.Effect, "Canonicalize SingleColor alias to NormallyOn");
     AssertEq("LEDOFF", dirty.Profiles[1].BaseLighting.Effect, "Canonicalize None alias to LEDOFF");
     AssertEq(true, dirty.Profiles[0].PerKeyLighting.Keys.All(k => !string.IsNullOrEmpty(k.Key)), "SanitizeStudioData drops null keys safely");
+    AssertEq(2, dirty.Profiles[0].Layers[0].Keybindings.Remaps.Count, "Keep valid media and disabled remaps");
+    AssertEq((string?)null, dirty.Profiles[0].Layers[0].Keybindings.Remaps[0].Modifier1, "Strip modifiers on media output key");
+    AssertEq((string?)null, dirty.Profiles[0].Layers[0].Keybindings.Remaps[1].Modifier1, "Strip modifiers on None output key");
+
+    byte[] volUp = Protocol.EncodeDeviceKeyCode("MediaVolumeUp");
+    AssertEq((byte)3, volUp[0], "MediaVolumeUp b0=3");
+    AssertEq((byte)233, volUp[2], "MediaVolumeUp b2=233");
+    byte[] play = Protocol.EncodeDeviceKeyCode("MediaPlayPause");
+    AssertEq((byte)3, play[0], "MediaPlayPause b0=3");
+    AssertEq((byte)205, play[2], "MediaPlayPause b2=205");
+    byte[] scrUp = Protocol.EncodeDeviceKeyCode("MouseScrollUp");
+    AssertEq((byte)1, scrUp[0], "MouseScrollUp b0=1");
+    AssertEq((byte)248, scrUp[2], "MouseScrollUp b2=248");
+    AssertEq((byte)255, scrUp[3], "MouseScrollUp b3=255");
+    byte[] pUp = Protocol.EncodeDeviceKeyCode("ProfileCycleUp");
+    AssertEq((byte)8, pUp[0], "ProfileCycleUp b0=8");
+    AssertEq((byte)2, pUp[2], "ProfileCycleUp b2=2");
+    byte[] ledUp = Protocol.EncodeDeviceKeyCode("LedBrightnessUp");
+    AssertEq((byte)13, ledUp[0], "LedBrightnessUp b0=13");
+    AssertEq((byte)2, ledUp[1], "LedBrightnessUp b1=2");
+    AssertEq((byte)1, ledUp[2], "LedBrightnessUp b2=1");
+    byte[] dis = Protocol.EncodeDeviceKeyCode("None");
+    AssertEq((byte)0, dis[0], "None b0=0");
+    AssertEq((byte)0, dis[2], "None b2=0");
+
+    string mediaCore = """
+    {
+      "profiles": [{
+        "order": 0,
+        "layers": {
+          "0": {
+            "keybindingData": {
+              "boundKeys": [
+                { "componentIdentifier": "F11", "target": { "bindingValue": "Multimedia_Fun_6" } },
+                { "componentIdentifier": "F12", "target": { "bindingValue": "KEYBOARD_Fun_10" } }
+              ]
+            }
+          }
+        }
+      }]
+    }
+    """;
+    var mediaRes = CoreImporter.ImportFromJson(mediaCore);
+    AssertEq(true, mediaRes.Success, "CORE media remap import succeeds");
+    AssertEq("MediaVolumeUp", mediaRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Multimedia_Fun_6 -> MediaVolumeUp");
+    AssertEq("ProfileCycleUp", mediaRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[1].TargetKey, "CORE KEYBOARD_Fun_10 -> ProfileCycleUp");
 }
 
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");

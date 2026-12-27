@@ -134,6 +134,54 @@
     dirty: { actuation: new Set(), lighting: new Set(), keybindings: new Set() }
   };
 
+  const history = {
+    undo: [],
+    redo: [],
+    gestureActive: false,
+    max: 40
+  };
+
+  const keyTest = {
+    active: false,
+    down: new Set(),
+    tested: new Set(),
+    chatter: new Map(),
+    lastUpTs: new Map(),
+    totalPresses: 0,
+    lastKey: "--",
+    lastChatterMsg: ""
+  };
+
+  const SHORT_KEY_TAGS = {
+    None: "OFF",
+    MediaPlayPause: "PLAY",
+    MediaStop: "STOP",
+    MediaTrackNext: "NEXT",
+    MediaTrackPrevious: "PREV",
+    MediaVolumeUp: "VOL+",
+    MediaVolumeDown: "VOL-",
+    MediaMute: "MUTE",
+    MediaPlayer: "MED",
+    MouseLeft: "M1",
+    MouseRight: "M2",
+    MouseMiddle: "M3",
+    MouseForward: "M5",
+    MouseBack: "M4",
+    MouseScrollUp: "SCR+",
+    MouseScrollDown: "SCR-",
+    ProfileCycleUp: "P+",
+    ProfileCycleDown: "P-",
+    LayerCycleUp: "L+",
+    LayerCycleDown: "L-",
+    LedBrightnessUp: "LED+",
+    LedBrightnessDown: "LED-"
+  };
+
+  function shortKeyTag(id) {
+    if (Object.prototype.hasOwnProperty.call(SHORT_KEY_TAGS, id)) return SHORT_KEY_TAGS[id];
+    return String(id || "").replace("Key", "").replace("Digit", "").replace("Arrow", "");
+  }
+
   const fx = {
     rafId: 0,
     lastTs: 0,
@@ -632,6 +680,164 @@
     refreshDirtyButtons();
   }
 
+  function takeSnapshot() {
+    return {
+      data: structuredClone(state.data),
+      dirty: {
+        actuation: [...state.dirty.actuation],
+        lighting: [...state.dirty.lighting],
+        keybindings: [...state.dirty.keybindings]
+      },
+      pendingClearedKeys: [...state.pendingClearedKeys]
+    };
+  }
+
+  function pushSnapshot(snap) {
+    if (!snap) return;
+    history.undo.push(snap);
+    if (history.undo.length > history.max) history.undo.shift();
+    history.redo.length = 0;
+    updateUndoRedoButtons();
+  }
+
+  function pushHistory() {
+    if (!state.data) return;
+    pushSnapshot(takeSnapshot());
+  }
+
+  function beginGestureHistory() {
+    if (!history.gestureActive) {
+      pushHistory();
+      history.gestureActive = true;
+    }
+  }
+
+  function endGestureHistory() {
+    history.gestureActive = false;
+  }
+
+  function updateUndoRedoButtons() {
+    const u = $("#btnUndo");
+    const r = $("#btnRedo");
+    if (u) u.disabled = state.busy || history.undo.length === 0;
+    if (r) r.disabled = state.busy || history.redo.length === 0;
+  }
+
+  function restoreSnapshot(snap) {
+    state.data = structuredClone(snap.data);
+    state.dirty.actuation = new Set(snap.dirty.actuation);
+    state.dirty.lighting = new Set(snap.dirty.lighting);
+    state.dirty.keybindings = new Set(snap.dirty.keybindings);
+    state.pendingClearedKeys = new Set(snap.pendingClearedKeys || []);
+    saveLocalOnly().catch(() => {});
+    renderAll();
+    updateUndoRedoButtons();
+  }
+
+  function applyUndo() {
+    if (state.busy || !state.data || history.undo.length === 0) return;
+    history.redo.push(takeSnapshot());
+    const snap = history.undo.pop();
+    restoreSnapshot(snap);
+    toast("Undone.");
+  }
+
+  function applyRedo() {
+    if (state.busy || !state.data || history.redo.length === 0) return;
+    history.undo.push(takeSnapshot());
+    const snap = history.redo.pop();
+    restoreSnapshot(snap);
+    toast("Redone.");
+  }
+
+  function openModal(sectionId, title) {
+    if (keyTest.active) {
+      keyTest.active = false;
+      keyTest.down.clear();
+      const tgl = $("#toggleKeyTest");
+      if (tgl) tgl.checked = false;
+      if (state.activeTab === "performance") renderKeyboard();
+    }
+    $("#modalTitle").textContent = title;
+    ["modalSectionProbe", "modalSectionUdev", "modalSectionCopy"].forEach(id => {
+      $(`#${id}`).hidden = id !== sectionId;
+    });
+    $("#modalBackdrop").hidden = false;
+  }
+
+  function closeModal() {
+    $("#modalBackdrop").hidden = true;
+  }
+
+  async function copyText(str, okMsg) {
+    try {
+      await navigator.clipboard.writeText(str);
+      toast(okMsg || "Copied to clipboard.", "ok");
+    } catch {
+      const ta = document.createElement("textarea");
+      ta.value = str;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        toast(okMsg || "Copied to clipboard.", "ok");
+      } catch {
+        toast("Copy failed. Select the text manually.", "err");
+      }
+      ta.remove();
+    }
+  }
+
+  function resetKeyTest() {
+    keyTest.down.clear();
+    keyTest.tested.clear();
+    keyTest.chatter.clear();
+    keyTest.lastUpTs.clear();
+    keyTest.totalPresses = 0;
+    keyTest.lastKey = "--";
+    keyTest.lastChatterMsg = "";
+    renderKeyTestStats();
+    if (state.activeTab === "performance") renderKeyboard();
+  }
+
+  function renderKeyTestStats() {
+    const totalKeys = curBoard().keys.filter(k => !k.decor).length;
+    const testedEl = $("#ktTested");
+    if (!testedEl) return;
+    testedEl.textContent = `${keyTest.tested.size} / ${totalKeys}`;
+    $("#ktPresses").textContent = String(keyTest.totalPresses);
+    $("#ktLastKey").textContent = keyTest.lastKey;
+    const chatterCount = keyTest.chatter.size;
+    $("#ktChatter").textContent = String(chatterCount);
+    $("#ktChatterBox").classList.toggle("danger", chatterCount > 0);
+    const alertEl = $("#ktAlert");
+    alertEl.hidden = !keyTest.lastChatterMsg;
+    alertEl.textContent = keyTest.lastChatterMsg;
+  }
+
+  function updateKeyTestVisual(code) {
+    const el = $(`.keycap[data-key="${code}"]`);
+    if (!el) return;
+    el.classList.toggle("kt-down", keyTest.down.has(code));
+    el.classList.toggle("kt-tested", keyTest.tested.has(code));
+    el.classList.toggle("kt-chatter", keyTest.chatter.has(code));
+  }
+
+  function pickColorFromKey(keyId) {
+    if (!state.data) return;
+    const prof = curProfile();
+    const painted = prof.perKeyLighting.keys.find(k => k.key === keyId);
+    const col = painted ? safeHex(painted.color, "#FF3B30") : safeHex(prof.baseLighting.color, "#E6EDF7");
+    state.brushColor = col.toUpperCase();
+    state.brushBreathing = painted ? Boolean(painted.breathing) : false;
+    state.brushMode = "paint";
+    renderLightingPanel();
+    renderToolbarAndQuickBar();
+    toast(`Picked ${state.brushColor}${state.brushBreathing ? " (Breathing)" : ""}.`);
+  }
+
   let webHid = null;
 
   const api = {
@@ -672,7 +878,7 @@
   function setBusy(busy, label = "") {
     state.busy = busy;
     $$("button").forEach(b => {
-      if (b.id !== "btnToggleLog" && b.id !== "btnClearLog" && b.id !== "btnCloseLog") {
+      if (b.id !== "btnToggleLog" && b.id !== "btnClearLog" && b.id !== "btnCloseLog" && b.id !== "modalClose") {
         if (b.dataset.layout && state.status?.connected) b.disabled = true;
         else if (b.id === "btnWebHidConnect" && state.status?.webHidSupported === false) b.disabled = true;
         else b.disabled = busy;
@@ -682,8 +888,9 @@
     if (busy) {
       $("#progressFill").style.width = "5%";
       $("#progressText").textContent = label || "Working...";
-    } else if (state.lastPollStats) {
-      renderPollingStats(state.lastPollStats);
+    } else {
+      if (state.lastPollStats) renderPollingStats(state.lastPollStats);
+      updateUndoRedoButtons();
     }
   }
 
@@ -865,12 +1072,22 @@
 
       if (k.decor === "badge") {
         el.innerHTML = `<span>${escHtml(k.label)}</span><span class="badge-led" id="badgeLedBar"></span>`;
-        el.title = "Badge LED (click on Lighting tab to paint or erase)";
+        el.title = "Badge LED (click on Lighting tab to paint or right-click to pick color)";
         el.addEventListener("mousedown", (e) => {
-          if (state.activeTab !== "lighting") return;
+          if (state.activeTab !== "lighting" || e.button !== 0) return;
           e.preventDefault();
+          if (e.altKey) {
+            pickColorFromKey("Badge");
+            return;
+          }
+          beginGestureHistory();
           state.isDraggingPaint = true;
           applyBrushToKey("Badge");
+        });
+        el.addEventListener("contextmenu", (e) => {
+          if (state.activeTab !== "lighting") return;
+          e.preventDefault();
+          pickColorFromKey("Badge");
         });
         el.addEventListener("mouseenter", () => {
           if (state.isDraggingPaint && state.activeTab === "lighting") {
@@ -883,8 +1100,14 @@
       } else {
         el.innerHTML = `<div class="key-top"><span>${escHtml(k.label)}</span><span class="key-bolt"></span></div><div class="key-val"></div>`;
         el.addEventListener("mousedown", (e) => {
+          if (e.button !== 0) return;
           e.preventDefault();
           onKeyMouseDown(k.id, e);
+        });
+        el.addEventListener("contextmenu", (e) => {
+          if (state.activeTab !== "lighting") return;
+          e.preventDefault();
+          pickColorFromKey(k.id);
         });
         el.addEventListener("mouseenter", () => {
           if (state.isDraggingPaint && state.activeTab === "lighting") {
@@ -915,6 +1138,11 @@
       renderKeyboard();
       renderActuationPanel();
     } else if (state.activeTab === "lighting") {
+      if (e.altKey) {
+        pickColorFromKey(keyId);
+        return;
+      }
+      beginGestureHistory();
       state.isDraggingPaint = true;
       applyBrushToKey(keyId);
     } else if (state.activeTab === "keybindings") {
@@ -961,7 +1189,7 @@
     const perKeyLedMap = new Map(prof.perKeyLighting.keys.map(k => [k.key, k]));
     const kb = layer.keybindings;
     const kbMap = new Map();
-    kb.remaps.forEach(x => kbMap.set(x.sourceKey, `MAP ${x.targetKey.replace("Key", "")}`));
+    kb.remaps.forEach(x => kbMap.set(x.sourceKey, shortKeyTag(x.targetKey)));
     kb.modTaps.forEach(x => kbMap.set(x.triggerKey, "MT"));
     kb.toggles.forEach(x => kbMap.set(x.triggerKey, "TGL"));
     kb.dks.forEach(x => kbMap.set(x.triggerKey, "DKS"));
@@ -1058,6 +1286,15 @@
           el.title = `${k.label}: ${tag}`;
           valEl.innerHTML = `<span class="key-kb-tag">${escHtml(tag)}</span>`;
         }
+      } else if (state.activeTab === "performance") {
+        if (keyTest.tested.has(k.id)) el.classList.add("kt-tested");
+        if (keyTest.down.has(k.id)) el.classList.add("kt-down");
+        if (keyTest.chatter.has(k.id)) {
+          el.classList.add("kt-chatter");
+          const ms = keyTest.chatter.get(k.id);
+          el.title = `${k.label}: chatter detected (${ms.toFixed(1)} ms)`;
+          valEl.innerHTML = `<span style="color:#fca5a5;font-size:8.5px">${ms.toFixed(0)}ms</span>`;
+        }
       }
     }
 
@@ -1075,10 +1312,21 @@
     right.innerHTML = "";
     quick.innerHTML = "";
 
+    const attachHistoryButtons = () => {
+      const wrap = document.createElement("div");
+      wrap.className = "toolbar-actions";
+      wrap.innerHTML = `<button class="btn btn-ghost btn-xs" id="btnUndo" title="Undo (Ctrl+Z)">Undo</button><button class="btn btn-ghost btn-xs" id="btnRedo" title="Redo (Ctrl+Y)">Redo</button>`;
+      right.appendChild(wrap);
+      $("#btnUndo").onclick = applyUndo;
+      $("#btnRedo").onclick = applyRedo;
+      updateUndoRedoButtons();
+    };
+
     if (state.activeTab === "actuation") {
       left.innerHTML = `<label class="chk"><input type="checkbox" id="chkShowVals" ${state.showKeyValues ? "checked" : ""}/> Show Values</label>`;
       $("#chkShowVals").onchange = (e) => { state.showKeyValues = e.target.checked; renderKeyboard(); };
       right.innerHTML = `<div class="legend-row"><span><i class="legend-dot" style="background:#4f772d"></i>Deep</span><span><i class="legend-dot" style="background:#d97706"></i>Mid</span><span><i class="legend-dot" style="background:#ea580c"></i>Fast</span><span><i class="legend-dot" style="background:#f43f5e"></i>Rapid Trigger</span></div>`;
+      attachHistoryButtons();
 
       const lbl = document.createElement("span");
       lbl.className = "quick-label";
@@ -1108,14 +1356,15 @@
       const isReactive = state.data && state.livePreview && REACTIVE_EFFECTS.has(curProfile().baseLighting.effect);
       const verb = state.brushMode === "paint" ? "paint" : "erase";
       left.innerHTML = isReactive
-        ? `<span class="muted">Type any key to trigger preview - click or drag to ${verb} overrides</span>`
-        : `<span class="muted">Click or drag keys (or Badge) to ${verb} per-key overrides</span>`;
+        ? `<span class="muted">Type any key to preview - click/drag to ${verb}, right-click to pick color</span>`
+        : `<span class="muted">Click or drag to ${verb} overrides - right-click or Alt-click any key to pick color</span>`;
       right.innerHTML = `<label class="chk"><input type="checkbox" id="chkLivePreview" ${state.livePreview ? "checked" : ""}/> Live Preview</label>`;
       $("#chkLivePreview").onchange = (e) => {
         state.livePreview = e.target.checked;
         renderToolbarAndQuickBar();
         renderKeyboard();
       };
+      attachHistoryButtons();
       const lbl = document.createElement("span");
       lbl.className = "quick-label";
       lbl.textContent = state.brushMode === "paint" ? "Paint:" : "Erase:";
@@ -1128,6 +1377,7 @@
         b.className = "btn btn-ghost btn-xs";
         b.textContent = g.label;
         b.onclick = () => {
+          pushHistory();
           applyBrushToKeys(boardKeys.filter(k => k.groups.includes(g.id)).map(k => k.id));
           saveLocalOnly().catch(() => {});
         };
@@ -1136,12 +1386,15 @@
       const badgeBtn = document.createElement("button");
       badgeBtn.className = "btn btn-ghost btn-xs";
       badgeBtn.textContent = "Badge";
-      badgeBtn.onclick = () => { applyBrushToKey("Badge"); saveLocalOnly().catch(() => {}); };
+      badgeBtn.onclick = () => { pushHistory(); applyBrushToKey("Badge"); saveLocalOnly().catch(() => {}); };
       quick.appendChild(badgeBtn);
     } else if (state.activeTab === "keybindings") {
       left.innerHTML = `<span class="muted">Click any key to edit its binding</span>`;
+      attachHistoryButtons();
     } else {
-      left.innerHTML = `<span class="muted">Hardware diagnostics, calibration, and polling</span>`;
+      left.innerHTML = keyTest.active
+        ? `<span class="muted">Key Tester active - press keys to verify matrix (green = OK, red = chatter)</span>`
+        : `<span class="muted">Hardware diagnostics, key tester, calibration, and polling</span>`;
     }
   }
 
@@ -1356,6 +1609,7 @@
     $("#remapTarget").value = remap?.targetKey || fallbackKey;
     $("#remapMod1").value = remap?.modifier1 || "";
     $("#remapMod2").value = remap?.modifier2 || "";
+    syncRemapModifiersState();
 
     $("#mtTap").value = mt?.tapKey || fallbackKey;
     $("#mtHold").value = mt?.holdKey || "ShiftLeft";
@@ -1383,11 +1637,23 @@
     });
   }
 
+  function syncRemapModifiersState() {
+    const tgt = $("#remapTarget").value;
+    const noMods = LAYOUTS.nonModifiableOutputKeys && LAYOUTS.nonModifiableOutputKeys.has(tgt);
+    $("#remapMod1").disabled = noMods;
+    $("#remapMod2").disabled = noMods;
+    if (noMods) {
+      $("#remapMod1").value = "";
+      $("#remapMod2").value = "";
+    }
+  }
+
   function renderPerformancePanel() {
     const l = curLayer();
     $("#perfPolling").value = String(l.pollingRateHz || 1000);
     $("#perfDebounce").value = String(l.debounceMs ?? 2);
     $("#lblDebounce").textContent = `${l.debounceMs ?? 2} ms`;
+    renderKeyTestStats();
   }
 
   function renderPollingStats(st) {
@@ -1439,6 +1705,11 @@
 
     $$(".tab-btn").forEach(btn => {
       btn.onclick = () => {
+        if (state.activeTab === "performance" && btn.dataset.tab !== "performance" && keyTest.active) {
+          keyTest.active = false;
+          keyTest.down.clear();
+          $("#toggleKeyTest").checked = false;
+        }
         state.activeTab = btn.dataset.tab;
         $$(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
         $$(".panel").forEach(p => p.classList.toggle("active", p.id === `panel-${state.activeTab}`));
@@ -1491,9 +1762,123 @@
           if (ok) await syncFromHardware(true);
         }
       } catch (err) {
+        if (err && err.isLinuxUdev) {
+          openModal("modalSectionUdev", "Linux WebHID Permission Setup");
+        }
         toast(err.message || "WebHID connection failed.", "err");
       }
     };
+
+    $("#modalClose").onclick = closeModal;
+    $("#modalBackdrop").onclick = (e) => {
+      if (e.target === $("#modalBackdrop")) closeModal();
+    };
+    $("#btnCopyProbe").onclick = () => copyText($("#probeOutput").textContent, "Diagnostic report copied.");
+    $("#btnCopyUdev").onclick = () => copyText($("#udevCmd").textContent, "udev setup command copied.");
+
+    $("#btnProbeBoard").onclick = async () => {
+      closeMoreMenu();
+      try {
+        let res;
+        if (webHid) {
+          res = await webHid.probeUnsupportedBoard();
+          if (!res) return;
+        } else {
+          res = await api.get("/api/hardware/probe");
+        }
+        $("#probeSummary").textContent = `${res.message} Copy this block into a Board Support issue on GitHub to help add ISO, Wireless, or new board revisions.`;
+        $("#probeOutput").textContent = res.issueMarkdown || "No devices found.";
+        openModal("modalSectionProbe", "Board Probe (VID:PID & HID Collections)");
+      } catch (err) {
+        toast(`Board probe failed: ${err.message || err}`, "err");
+      }
+    };
+
+    $("#btnCopySlot").onclick = () => {
+      closeMoreMenu();
+      const pIdx = state.data.activeProfileIndex;
+      const lIdx = curProfile().activeLayerIndex;
+      $("#copySourceLbl").textContent = `Source: Profile ${pIdx + 1} / Layer ${lIdx + 1}`;
+      $("#copyScope").value = "layer";
+      $("#copyTargetProfile").value = String(pIdx);
+      $("#copyTargetLayer").value = String((lIdx + 1) % 3);
+      $("#copyTargetLayerWrap").hidden = false;
+      openModal("modalSectionCopy", "Copy Profile / Layer");
+    };
+    $("#copyScope").onchange = (e) => {
+      $("#copyTargetLayerWrap").hidden = e.target.value === "profile";
+    };
+    $("#btnConfirmCopy").onclick = () => {
+      const scope = $("#copyScope").value;
+      const srcP = state.data.activeProfileIndex;
+      const srcL = curProfile().activeLayerIndex;
+      const dstP = Number($("#copyTargetProfile").value);
+      const dstL = Number($("#copyTargetLayer").value);
+      if (scope === "profile") {
+        if (dstP === srcP) {
+          toast("Pick a different target profile.", "err");
+          return;
+        }
+        pushHistory();
+        const cloned = structuredClone(state.data.profiles[srcP]);
+        cloned.index = dstP;
+        cloned.name = `Profile ${dstP + 1}`;
+        state.data.profiles[dstP] = cloned;
+        state.dirty.lighting.add(String(dstP));
+        for (let i = 0; i < 3; i++) {
+          state.dirty.actuation.add(`${dstP}:${i}`);
+          state.dirty.keybindings.add(`${dstP}:${i}`);
+        }
+        saveLocalOnly().catch(() => {});
+        closeModal();
+        renderAll();
+        toast(`Copied Profile ${srcP + 1} to Profile ${dstP + 1}.`, "ok");
+      } else {
+        if (dstP === srcP && dstL === srcL) {
+          toast("Pick a different target profile or layer.", "err");
+          return;
+        }
+        pushHistory();
+        const clonedLayer = structuredClone(state.data.profiles[srcP].layers[srcL]);
+        clonedLayer.index = dstL;
+        state.data.profiles[dstP].layers[dstL] = clonedLayer;
+        state.dirty.actuation.add(`${dstP}:${dstL}`);
+        state.dirty.keybindings.add(`${dstP}:${dstL}`);
+        saveLocalOnly().catch(() => {});
+        closeModal();
+        renderAll();
+        toast(`Copied P${srcP + 1}/L${srcL + 1} to P${dstP + 1}/L${dstL + 1}.`, "ok");
+      }
+    };
+
+    $("#btnResetLocalProfiles").onclick = async () => {
+      closeMoreMenu();
+      if (!confirm("Reset all 3 local profiles back to clean 2.0 mm stock defaults? Nothing is written to the keyboard until you save.")) return;
+      const prevSnap = takeSnapshot();
+      try {
+        state.data = await api.send("POST", "/api/profiles/reset");
+        pushSnapshot(prevSnap);
+        state.selectedKeys.clear();
+        state.kbSelectedKey = null;
+        state.pendingClearedKeys.clear();
+        state.dirty.actuation.clear();
+        state.dirty.lighting.clear();
+        state.dirty.keybindings.clear();
+        renderAll();
+        toast("Local profiles reset to stock 2.0 mm defaults.", "ok");
+      } catch (err) {
+        toast(`Reset failed: ${err.message}`, "err");
+      }
+    };
+
+    $("#toggleKeyTest").onchange = (e) => {
+      keyTest.active = e.target.checked;
+      if (!keyTest.active) keyTest.down.clear();
+      renderToolbarAndQuickBar();
+      renderKeyboard();
+      renderKeyTestStats();
+    };
+    $("#btnKeyTestReset").onclick = resetKeyTest;
 
     $("#btnReadFlash").onclick = () => syncFromHardware(true);
     $("#btnImportCore").onclick = async () => {
@@ -1573,6 +1958,7 @@
     };
 
     window.addEventListener("mouseup", () => {
+      endGestureHistory();
       if (state.isDraggingPaint) {
         state.isDraggingPaint = false;
         saveLocalOnly().catch(() => {});
@@ -1583,13 +1969,71 @@
       syncLightingPreviewLoop();
     });
 
+    window.addEventListener("blur", () => {
+      if (keyTest.active && keyTest.down.size > 0) {
+        const held = [...keyTest.down];
+        keyTest.down.clear();
+        if (state.activeTab === "performance") held.forEach(updateKeyTestVisual);
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (!keyTest.active || state.activeTab !== "performance") return;
+      keyTest.down.delete(e.code);
+      if (fx.keyMap.has(e.code)) {
+        e.preventDefault();
+        keyTest.lastUpTs.set(e.code, performance.now());
+        updateKeyTestVisual(e.code);
+      }
+    });
+
     window.addEventListener("keydown", (e) => {
+      if (!$("#modalBackdrop").hidden) {
+        if (e.key === "Escape") closeModal();
+        return;
+      }
+      if (keyTest.active && state.activeTab === "performance") {
+        if (e.code === "F5" || e.code === "F12") return;
+        if (fx.keyMap.has(e.code)) e.preventDefault();
+        if (e.repeat) return;
+        const now = performance.now();
+        const prevUp = keyTest.lastUpTs.get(e.code);
+        if (prevUp !== undefined) {
+          const dt = now - prevUp;
+          if (dt >= 0 && dt < 20) {
+            keyTest.chatter.set(e.code, dt);
+            keyTest.lastChatterMsg = `Chatter on ${e.code}: ${dt.toFixed(1)} ms after release`;
+            appendLog(keyTest.lastChatterMsg);
+          }
+        }
+        keyTest.down.add(e.code);
+        if (fx.keyMap.has(e.code)) keyTest.tested.add(e.code);
+        keyTest.totalPresses++;
+        keyTest.lastKey = e.code;
+        updateKeyTestVisual(e.code);
+        renderKeyTestStats();
+        return;
+      }
       if (e.key === "Escape") {
         closeMoreMenu();
         if (state.activeTab === "actuation" && state.selectedKeys.size > 0) {
           state.selectedKeys.clear();
           renderKeyboard();
           renderActuationPanel();
+        }
+      }
+      const isTextInput = (e.target.tagName === "INPUT" && (e.target.type === "text" || e.target.type === "search")) || e.target.tagName === "TEXTAREA";
+      if (!isTextInput && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        const kLow = e.key.toLowerCase();
+        if (kLow === "z" && !e.shiftKey) {
+          e.preventDefault();
+          applyUndo();
+          return;
+        }
+        if (kLow === "y" || (kLow === "z" && e.shiftKey)) {
+          e.preventDefault();
+          applyRedo();
+          return;
         }
       }
       const isBaseEffectSelect = e.target.id === "baseEffect";
@@ -1616,6 +2060,7 @@
       btn.onclick = () => {
         const p = ACTUATION_PRESETS[btn.dataset.actPreset];
         if (!p) return;
+        pushHistory();
         curLayer().actuation = {
           deadzoneMm: p.deadzoneMm,
           global: { ...p.global },
@@ -1634,6 +2079,7 @@
       btn.onclick = () => {
         const p = LIGHTING_PRESETS[btn.dataset.lightPreset];
         if (!p) return;
+        pushHistory();
         curProfile().baseLighting = { ...p.base };
         curProfile().perKeyLighting = {
           brightness: p.perKey.brightness,
@@ -1648,25 +2094,27 @@
       };
     });
 
-    $("#actPress").oninput = (e) => updateCurrentActuationValues({ pressMm: Number(e.target.value) });
-    $("#actPress").onchange = () => saveLocalOnly().catch(() => {});
+    $("#actPress").oninput = (e) => { beginGestureHistory(); updateCurrentActuationValues({ pressMm: Number(e.target.value) }); };
+    $("#actPress").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
 
     $("#actRt").onchange = (e) => {
+      pushHistory();
       updateCurrentActuationValues({ rapidTrigger: e.target.checked });
       saveLocalOnly().catch(() => {});
     };
-    $("#actRtPress").oninput = (e) => updateCurrentActuationValues({ rtPressMm: Number(e.target.value) });
-    $("#actRtPress").onchange = () => saveLocalOnly().catch(() => {});
+    $("#actRtPress").oninput = (e) => { beginGestureHistory(); updateCurrentActuationValues({ rtPressMm: Number(e.target.value) }); };
+    $("#actRtPress").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
 
-    $("#actRtRelease").oninput = (e) => updateCurrentActuationValues({ rtReleaseMm: Number(e.target.value) });
-    $("#actRtRelease").onchange = () => saveLocalOnly().catch(() => {});
+    $("#actRtRelease").oninput = (e) => { beginGestureHistory(); updateCurrentActuationValues({ rtReleaseMm: Number(e.target.value) }); };
+    $("#actRtRelease").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
 
     $("#globalDeadzone").oninput = (e) => {
+      beginGestureHistory();
       curLayer().actuation.deadzoneMm = Number(e.target.value);
       markDirty("actuation", true);
       renderActuationPanel();
     };
-    $("#globalDeadzone").onchange = () => saveLocalOnly().catch(() => {});
+    $("#globalDeadzone").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
 
     $("#btnClearSelection").onclick = () => {
       state.selectedKeys.clear();
@@ -1675,6 +2123,7 @@
     };
 
     $("#btnClearKeyOverride").onclick = () => {
+      pushHistory();
       const act = curLayer().actuation;
       act.perKey = act.perKey.filter(x => !state.selectedKeys.has(x.key));
       markDirty("actuation", true);
@@ -1687,6 +2136,7 @@
     $("#btnClearAllOverrides").onclick = () => {
       const act = curLayer().actuation;
       if (act.perKey.length === 0) return;
+      pushHistory();
       act.perKey = [];
       markDirty("actuation", true);
       saveLocalOnly().catch(() => {});
@@ -1709,6 +2159,7 @@
     };
 
     $("#baseEffect").onchange = (e) => {
+      pushHistory();
       const b = curProfile().baseLighting;
       b.effect = e.target.value;
       if (b.effect === "LEDOFF") {
@@ -1733,15 +2184,17 @@
       renderLightingPanel();
     };
     $("#baseColor").oninput = (e) => {
+      beginGestureHistory();
       curProfile().baseLighting.color = e.target.value.toUpperCase();
       $("#baseColorHex").value = curProfile().baseLighting.color;
       markDirty("lighting", true);
       renderKeyboard();
       renderLightingPanel();
     };
-    $("#baseColor").onchange = () => saveLocalOnly().catch(() => {});
+    $("#baseColor").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
     $("#baseColorHex").onchange = (e) => {
       if (/^#[0-9A-Fa-f]{6}$/.test(e.target.value)) {
+        pushHistory();
         curProfile().baseLighting.color = e.target.value.toUpperCase();
         $("#baseColor").value = curProfile().baseLighting.color;
         markDirty("lighting", true);
@@ -1753,6 +2206,7 @@
       }
     };
     $("#baseMulticolor").onchange = (e) => {
+      pushHistory();
       curProfile().baseLighting.multicolor = e.target.checked;
       markDirty("lighting", true);
       saveLocalOnly().catch(() => {});
@@ -1760,20 +2214,22 @@
       renderLightingPanel();
     };
     $("#baseBrightness").oninput = (e) => {
+      beginGestureHistory();
       curProfile().baseLighting.brightness = Number(e.target.value);
       $("#lblBaseBright").textContent = `${e.target.value}%`;
       markDirty("lighting", true);
       renderKeyboard();
       renderLightingPanel();
     };
-    $("#baseBrightness").onchange = () => saveLocalOnly().catch(() => {});
+    $("#baseBrightness").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
     $("#baseSpeed").oninput = (e) => {
+      beginGestureHistory();
       curProfile().baseLighting.speed = Number(e.target.value);
       $("#lblBaseSpeed").textContent = `${e.target.value}%`;
       markDirty("lighting", true);
       renderLightingPanel();
     };
-    $("#baseSpeed").onchange = () => saveLocalOnly().catch(() => {});
+    $("#baseSpeed").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
 
     $("#btnBrushAdd").onclick = () => { state.brushMode = "paint"; renderLightingPanel(); renderToolbarAndQuickBar(); };
     $("#btnBrushErase").onclick = () => { state.brushMode = "erase"; renderLightingPanel(); renderToolbarAndQuickBar(); };
@@ -1788,12 +2244,13 @@
     };
     $("#brushBreathing").onchange = (e) => { state.brushBreathing = e.target.checked; };
     $("#perKeyBrightness").oninput = (e) => {
+      beginGestureHistory();
       curProfile().perKeyLighting.brightness = Number(e.target.value);
       $("#lblPerKeyBright").textContent = `${e.target.value}%`;
       markDirty("lighting", true);
       renderKeyboard();
     };
-    $("#perKeyBrightness").onchange = () => saveLocalOnly().catch(() => {});
+    $("#perKeyBrightness").onchange = () => { endGestureHistory(); saveLocalOnly().catch(() => {}); };
 
     const swatches = ["#FF3B30", "#FF9500", "#FFD60A", "#30D158", "#0A84FF", "#BF5AF2", "#FF2D55", "#FFFFFF", "#00E5FF"];
     $("#brushSwatches").innerHTML = swatches.map(c => `<button class="swatch" style="background:${c}" data-sw="${c}" title="${c}"></button>`).join("");
@@ -1807,6 +2264,8 @@
     });
 
     $("#btnClearPerKeyLed").onclick = () => {
+      if (curProfile().perKeyLighting.keys.length === 0) return;
+      pushHistory();
       curProfile().perKeyLighting.keys = [];
       markDirty("lighting", true);
       saveLocalOnly().catch(() => {});
@@ -1829,6 +2288,7 @@
     $("#btnFlashAllLight").onclick = () => flashLight("", "Flashing lighting...");
 
     $("#kbType").onchange = (e) => showKbSubSection(e.target.value);
+    $("#remapTarget").onchange = syncRemapModifiersState;
     $("#mtTimeout").oninput = (e) => { $("#lblMtTimeout").textContent = `${e.target.value} ms`; };
     $("#dksDepth").oninput = (e) => { $("#lblDksDepth").textContent = `${Number(e.target.value).toFixed(1)} mm`; };
 
@@ -1862,6 +2322,7 @@
         }
       }
 
+      pushHistory();
       kb.remaps = kb.remaps.filter(x => x.sourceKey !== keyId);
       kb.modTaps = kb.modTaps.filter(x => x.triggerKey !== keyId);
       kb.toggles = kb.toggles.filter(x => x.triggerKey !== keyId);
@@ -1873,11 +2334,13 @@
         state.pendingClearedKeys.delete(slotScope);
       }
       if (t === "remap") {
+        const tgt = $("#remapTarget").value;
+        const noMods = LAYOUTS.nonModifiableOutputKeys && LAYOUTS.nonModifiableOutputKeys.has(tgt);
         kb.remaps.push({
           sourceKey: keyId,
-          targetKey: $("#remapTarget").value,
-          modifier1: $("#remapMod1").value || null,
-          modifier2: $("#remapMod2").value || null
+          targetKey: tgt,
+          modifier1: noMods ? null : ($("#remapMod1").value || null),
+          modifier2: noMods ? null : ($("#remapMod2").value || null)
         });
       } else if (t === "modtap") {
         kb.modTaps.push({

@@ -16,11 +16,12 @@ I wrote this because Glorious CORE is genuinely awful spaghetti code. On my boar
 
 - Actuation (0.1 to 4.0 mm), Rapid Trigger press/release sensitivity, bottom deadzone, and per-key overrides
 - Live Hall Effect travel readout so you can see if a switch is actually triggering early
-- Whole-keyboard base lighting (all 19 built-in firmware effects with a live animated preview right on the UI board, plus the 100% brightness clamping bug fixed) and a drag-to-paint per-key editor that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
-- Key remaps, Mod-Tap, Toggle keys, and 4-point DKS
+- Whole-keyboard base lighting (all 19 built-in firmware effects with a live animated preview right on the UI board, plus the 100% brightness clamping bug fixed) and a drag-to-paint per-key editor with right-click eyedropper and `Ctrl+Z` / `Ctrl+Y` undo/redo that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
+- Key remaps (including Media controls, Mouse scroll/buttons, Profile/Layer cycle, LED brightness, and Disabled/Off), Mod-Tap, Toggle keys, and 4-point DKS
 - 3-step switch calibration using proper 65-byte HID reports
+- Built-in Key Matrix & Chatter Tester (< 20 ms double-press detection) plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`) for reporting unsupported ISO or Wireless models
 - Onboard flash sync on startup for what the firmware lets you read (active slot, base lighting, actuation mode, firmware version, USB polling rate)
-- 1-click import from Glorious CORE's `DeviceProfiles.json`
+- Copy Profile/Layer, Reset Local Profiles, and 1-click import from Glorious CORE's `DeviceProfiles.json`
 - Native Win32 `WM_INPUT` polling tester and USB polling descriptor check
 
 ## Supported boards
@@ -39,7 +40,7 @@ Wired ANSI models are mapped and auto-detected on connect (no wireless/BT or ISO
 Close Glorious CORE completely (check the system tray) before connecting, otherwise it fights over the USB HID interface.
 
 **In the browser (WebHID, no install - Windows, Linux, macOS):**
-Open https://patr0nu5.github.io/gmmk3-he-studio/ in Chrome, Edge, Brave, or Opera and click `Connect Keyboard`. Everything runs locally in your browser (profiles save to `localStorage`, and export/import JSON works as usual). On Linux, add a udev rule so Chromium can open `hidraw` without root:
+Open https://patr0nu5.github.io/gmmk3-he-studio/ in Chrome, Edge, Brave, or Opera and click `Connect Keyboard` (you can also install it as a standalone desktop-style PWA from the browser address bar). Everything runs locally in your browser (profiles save to `localStorage`, and export/import JSON works as usual). On Linux, add a udev rule so Chromium can open `hidraw` without root:
 ```udev
 KERNEL=="hidraw*", ATTRS{idVendor}=="342d", MODE="0666", TAG+="uaccess"
 KERNEL=="hidraw*", ATTRS{idVendor}=="3794", MODE="0666", TAG+="uaccess"

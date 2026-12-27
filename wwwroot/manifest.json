@@ -1,0 +1,18 @@
+{
+  "name": "GMMK 3 HE Studio",
+  "short_name": "GMMK3 Studio",
+  "description": "Zero-install WebHID configurator for Glorious GMMK 3 HE and PRO HE Wired ANSI keyboards.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

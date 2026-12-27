@@ -304,6 +304,18 @@ html, body {
 .keycap.act-fast { border-color: #ea580c; background: rgba(234, 88, 12, 0.2); }
 .keycap.act-rt { border-color: var(--rt); background: var(--rt-dim); }
 .keycap.kb-bound { border-color: #38bdf8; background: rgba(56, 189, 248, 0.16); }
+.keycap.kt-tested { border-color: var(--ok); background: rgba(16, 185, 129, 0.18); }
+.keycap.kt-down {
+  border-color: #38bdf8 !important;
+  background: rgba(56, 189, 248, 0.35) !important;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.55);
+  transform: translateY(1px);
+}
+.keycap.kt-chatter {
+  border-color: var(--danger) !important;
+  background: rgba(239, 68, 68, 0.25) !important;
+  box-shadow: 0 0 10px rgba(239, 68, 68, 0.45);
+}
 
 .key-top {
   display: flex;
@@ -646,6 +658,54 @@ input[type="color"] {
   flex-direction: column;
   gap: 2px;
 }
+.stat-box.danger { border-color: rgba(239, 68, 68, 0.55); color: #fca5a5; }
+.kt-alert { color: #fca5a5; background: rgba(239, 68, 68, 0.12); border: 1px solid rgba(239, 68, 68, 0.35); border-radius: 6px; padding: 6px 8px; }
+.toolbar-actions { display: flex; align-items: center; gap: 6px; }
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 8, 14, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 60;
+}
+.modal-card {
+  width: min(560px, 100%);
+  background: var(--panel);
+  border: 1px solid var(--border-hi);
+  border-radius: 12px;
+  padding: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 14px;
+}
+.modal-section { display: flex; flex-direction: column; gap: 10px; }
+.modal-code {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  max-height: 240px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
 .stat-lbl { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
 .poll-buckets { display: flex; flex-direction: column; gap: 4px; font-size: 11px; }
 .bucket-row { display: grid; grid-template-columns: 112px 1fr 34px; align-items: center; gap: 7px; }

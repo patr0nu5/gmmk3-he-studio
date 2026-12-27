@@ -62,6 +62,128 @@ public sealed class HidTransport : IDisposable
         return spec?.Layout ?? "100";
     }
 
+    public HardwareProbeResultDto ProbeGloriousDevices()
+    {
+        var byVidPid = new Dictionary<string, HidProbeDeviceDto>(StringComparer.OrdinalIgnoreCase);
+        HidD_GetHidGuid(out Guid hidGuid);
+        IntPtr set = SetupDiGetClassDevs(ref hidGuid, IntPtr.Zero, IntPtr.Zero, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if (set != IntPtr.Zero && set != (IntPtr)(-1))
+        {
+            try
+            {
+                var did = new SP_DEVICE_INTERFACE_DATA { cbSize = Marshal.SizeOf<SP_DEVICE_INTERFACE_DATA>() };
+                for (uint i = 0; SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref hidGuid, i, ref did); i++)
+                {
+                    SetupDiGetDeviceInterfaceDetail(set, ref did, IntPtr.Zero, 0, out uint req, IntPtr.Zero);
+                    if (req == 0) continue;
+
+                    IntPtr mem = Marshal.AllocHGlobal((int)req);
+                    try
+                    {
+                        Marshal.WriteInt32(mem, IntPtr.Size == 8 ? 8 : 6);
+                        if (!SetupDiGetDeviceInterfaceDetail(set, ref did, mem, req, out _, IntPtr.Zero))
+                            continue;
+
+                        string? path = Marshal.PtrToStringAuto(IntPtr.Add(mem, 4));
+                        if (string.IsNullOrEmpty(path)) continue;
+                        string upper = path.ToUpperInvariant();
+                        int vIdx = upper.IndexOf("VID_", StringComparison.Ordinal);
+                        int pIdx = upper.IndexOf("PID_", StringComparison.Ordinal);
+                        if (vIdx < 0 || pIdx < 0 || vIdx + 8 > upper.Length || pIdx + 8 > upper.Length) continue;
+
+                        string vidHex = upper.Substring(vIdx + 4, 4);
+                        string pidHex = upper.Substring(pIdx + 4, 4);
+                        if (vidHex != "342D" && vidHex != "3794") continue;
+
+                        string vidPid = $"0x{vidHex}:0x{pidHex}";
+                        string filterKey = $"VID_{vidHex}&PID_{pidHex}";
+                        var known = Protocol.SupportedDevices.FirstOrDefault(s => s.Filter.Equals(filterKey, StringComparison.OrdinalIgnoreCase));
+
+                        using var handle = CreateFile(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, IntPtr.Zero, OPEN_EXISTING, 0, IntPtr.Zero);
+                        if (handle.IsInvalid) continue;
+
+                        if (!byVidPid.TryGetValue(vidPid, out var entry))
+                        {
+                            var prodBuf = new StringBuilder(256);
+                            string prod = HidD_GetProductString(handle.DangerousGetHandle(), prodBuf, 512) ? prodBuf.ToString().Trim() : "";
+                            entry = new HidProbeDeviceDto
+                            {
+                                VidPid = vidPid,
+                                ProductName = string.IsNullOrEmpty(prod) ? "Glorious HID Device" : prod,
+                                Supported = known is not null,
+                                KnownModel = known?.Name
+                            };
+                            byVidPid[vidPid] = entry;
+                        }
+
+                        if (HidD_GetPreparsedData(handle.DangerousGetHandle(), out IntPtr pp))
+                        {
+                            try
+                            {
+                                if (HidP_GetCaps(pp, out HIDP_CAPS caps) == HIDP_STATUS_SUCCESS)
+                                {
+                                    string up = $"0x{caps.UsagePage:X4}";
+                                    string u = $"0x{caps.Usage:X4}";
+                                    if (!entry.Collections.Any(c => c.UsagePage == up && c.Usage == u && c.FeatureBytes == caps.FeatureReportByteLength && c.InputBytes == caps.InputReportByteLength))
+                                    {
+                                        entry.Collections.Add(new HidProbeCollectionDto
+                                        {
+                                            UsagePage = up,
+                                            Usage = u,
+                                            FeatureBytes = caps.FeatureReportByteLength,
+                                            InputBytes = caps.InputReportByteLength,
+                                            OutputBytes = caps.OutputReportByteLength
+                                        });
+                                    }
+                                }
+                            }
+                            finally
+                            {
+                                HidD_FreePreparsedData(pp);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.FreeHGlobal(mem);
+                    }
+                }
+            }
+            finally
+            {
+                SetupDiDestroyDeviceInfoList(set);
+            }
+        }
+
+        var devices = byVidPid.Values.ToList();
+        var sb = new StringBuilder();
+        sb.AppendLine("### Board Probe (Windows Desktop)");
+        sb.AppendLine($"- OS: {Environment.OSVersion}");
+        if (devices.Count == 0)
+        {
+            sb.AppendLine("- Detected Glorious HID devices: none (VID 0x342D / 0x3794)");
+        }
+        else
+        {
+            foreach (var d in devices)
+            {
+                sb.AppendLine($"- Device: `{d.ProductName}` (`{d.VidPid}`) - {(d.Supported ? $"Supported ({d.KnownModel})" : "Not yet mapped")}");
+                foreach (var c in d.Collections)
+                {
+                    sb.AppendLine($"  - `UP={c.UsagePage} U={c.Usage}` (Feature={c.FeatureBytes}B, Input={c.InputBytes}B, Output={c.OutputBytes}B)");
+                }
+            }
+        }
+
+        return new HardwareProbeResultDto
+        {
+            Success = true,
+            Message = devices.Count > 0 ? $"Found {devices.Count} Glorious HID device(s)." : "No Glorious HID devices (VID 0x342D / 0x3794) found on USB.",
+            Devices = devices,
+            IssueMarkdown = sb.ToString().TrimEnd()
+        };
+    }
+
     #region Win32 Interop
 
     [StructLayout(LayoutKind.Sequential)]
@@ -122,6 +244,9 @@ public sealed class HidTransport : IDisposable
 
     [DllImport("hid.dll", SetLastError = true)]
     private static extern bool HidD_GetFeature(IntPtr handle, byte[] reportBuffer, int reportBufferLength);
+
+    [DllImport("hid.dll", CharSet = CharSet.Unicode)]
+    private static extern bool HidD_GetProductString(IntPtr handle, StringBuilder buffer, uint bufferLength);
 
     [DllImport("setupapi.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr SetupDiGetClassDevs(ref Guid classGuid, IntPtr enumerator, IntPtr hwndParent, uint flags);

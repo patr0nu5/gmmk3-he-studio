@@ -279,13 +279,39 @@ window.GMMK3_LAYOUTS = (() => {
 
   const assignableKeys = keys100.filter(k => !k.decor && k.id !== "Fn").map(k => ({ id: k.id, label: `${k.label} (${k.id})` }));
   assignableKeys.push(
-    { id: "MouseLeft", label: "Mouse Left" },
-    { id: "MouseRight", label: "Mouse Right" },
-    { id: "MouseMiddle", label: "Mouse Middle" },
-    { id: "MouseForward", label: "Mouse Forward" },
-    { id: "MouseBack", label: "Mouse Back" },
-    { id: "None", label: "Disabled (None)" }
+    { id: "None", label: "Disabled (Off)" },
+    { id: "MediaPlayPause", label: "Media: Play / Pause" },
+    { id: "MediaStop", label: "Media: Stop" },
+    { id: "MediaTrackNext", label: "Media: Next Track" },
+    { id: "MediaTrackPrevious", label: "Media: Previous Track" },
+    { id: "MediaVolumeUp", label: "Media: Volume Up" },
+    { id: "MediaVolumeDown", label: "Media: Volume Down" },
+    { id: "MediaMute", label: "Media: Mute" },
+    { id: "MediaPlayer", label: "Media: Open Player" },
+    { id: "MouseLeft", label: "Mouse: Left Click" },
+    { id: "MouseRight", label: "Mouse: Right Click" },
+    { id: "MouseMiddle", label: "Mouse: Middle Click" },
+    { id: "MouseForward", label: "Mouse: Forward" },
+    { id: "MouseBack", label: "Mouse: Back" },
+    { id: "MouseScrollUp", label: "Mouse: Scroll Up" },
+    { id: "MouseScrollDown", label: "Mouse: Scroll Down" },
+    { id: "ProfileCycleUp", label: "Board: Next Profile" },
+    { id: "ProfileCycleDown", label: "Board: Previous Profile" },
+    { id: "LayerCycleUp", label: "Board: Next Layer" },
+    { id: "LayerCycleDown", label: "Board: Previous Layer" },
+    { id: "LedBrightnessUp", label: "Board: LED Brightness +" },
+    { id: "LedBrightnessDown", label: "Board: LED Brightness -" }
   );
+
+  const nonModifiableOutputKeys = new Set([
+    "None",
+    "MediaPlayPause", "MediaStop", "MediaTrackNext", "MediaTrackPrevious",
+    "MediaVolumeUp", "MediaVolumeDown", "MediaMute", "MediaPlayer",
+    "MouseLeft", "MouseRight", "MouseMiddle", "MouseForward", "MouseBack",
+    "MouseScrollUp", "MouseScrollDown",
+    "ProfileCycleUp", "ProfileCycleDown", "LayerCycleUp", "LayerCycleDown",
+    "LedBrightnessUp", "LedBrightnessDown"
+  ]);
 
   const modifiers = [
     { id: "", label: "None" },
@@ -305,6 +331,7 @@ window.GMMK3_LAYOUTS = (() => {
       "65": { id: "65", label: "65% ANSI", widthU: 16.5, heightU: 5.15, keys: keys65 }
     },
     assignableKeys,
+    nonModifiableOutputKeys,
     modifiers
   };
 })();

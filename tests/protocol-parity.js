@@ -160,6 +160,27 @@ for (let id = 0; id <= 18; id++) {
   assertEq(9, dks[12], "DKS stage1 1.0mm=9");
   assertEq(2, dks[13], "DKS s1p continuous=2");
   assertEq(4, dks[14], "DKS s2p tap=1<<2=4");
+
+  const volUp = P.encodeDeviceKeyCode("MediaVolumeUp");
+  assertEq(3, volUp[0], "JS MediaVolumeUp b0=3");
+  assertEq(233, volUp[2], "JS MediaVolumeUp b2=233");
+  const play = P.encodeDeviceKeyCode("MediaPlayPause");
+  assertEq(3, play[0], "JS MediaPlayPause b0=3");
+  assertEq(205, play[2], "JS MediaPlayPause b2=205");
+  const scrUp = P.encodeDeviceKeyCode("MouseScrollUp");
+  assertEq(1, scrUp[0], "JS MouseScrollUp b0=1");
+  assertEq(248, scrUp[2], "JS MouseScrollUp b2=248");
+  assertEq(255, scrUp[3], "JS MouseScrollUp b3=255");
+  const pUp = P.encodeDeviceKeyCode("ProfileCycleUp");
+  assertEq(8, pUp[0], "JS ProfileCycleUp b0=8");
+  assertEq(2, pUp[2], "JS ProfileCycleUp b2=2");
+  const ledUp = P.encodeDeviceKeyCode("LedBrightnessUp");
+  assertEq(13, ledUp[0], "JS LedBrightnessUp b0=13");
+  assertEq(2, ledUp[1], "JS LedBrightnessUp b1=2");
+  assertEq(1, ledUp[2], "JS LedBrightnessUp b2=1");
+  const dis = P.encodeDeviceKeyCode("None");
+  assertEq(0, dis[0], "JS None b0=0");
+  assertEq(0, dis[2], "JS None b2=0");
 }
 
 {
@@ -220,12 +241,30 @@ for (let id = 0; id <= 18; id++) {
     addEventListener: (ev, fn) => { if (ev === "inputreport") mockListeners.add(fn); },
     removeEventListener: (ev, fn) => { if (ev === "inputreport") mockListeners.delete(fn); }
   };
+  const mockProbeDev = {
+    vendorId: 0x342D,
+    productId: 0xE999,
+    productName: "GMMK 3 HE ISO Test",
+    opened: false,
+    collections: [{ usagePage: 0xFFFF, usage: 0x0002, featureReports: [{ items: [{ reportSize: 8, reportCount: 64 }] }], inputReports: [], outputReports: [] }],
+    open: async function () { this.opened = true; },
+    close: async function () { this.opened = false; },
+    sendFeatureReport: async () => {},
+    receiveFeatureReport: async () => new DataView(new Uint8Array([0xF0, 0x03, 0x01, 0]).buffer)
+  };
   const sandbox = {
     window: { GMMK3_PROTOCOL: P },
     navigator: {
+      platform: "Win32",
+      userAgent: "Chrome/131",
       hid: {
         getDevices: async () => [mockFeatDev, mockInDev],
-        requestDevice: async () => [mockFeatDev],
+        requestDevice: async (opts) => {
+          if (opts && Array.isArray(opts.filters) && opts.filters.some(f => f.vendorId === 0x342D && f.productId === undefined)) {
+            return [mockProbeDev];
+          }
+          return [mockFeatDev];
+        },
         addEventListener: () => {}
       }
     },
@@ -324,6 +363,25 @@ for (let id = 0; id <= 18; id++) {
     await backend.disconnect();
     const afterDisc = await backend.get("/api/status?fw=false&flash=false");
     assertEq(false, afterDisc.connected, "WebHID disconnect stays disconnected");
+
+    const resetData = await backend.send("POST", "/api/profiles/reset");
+    assertEq(0, resetData.profiles[0].layers[0].actuation.perKey.length, "WebHID reset clears per-key actuation");
+    assertEq(0, resetData.profiles[0].perKeyLighting.keys.length, "WebHID reset clears per-key LEDs");
+
+    const mediaImp = await backend.send("POST", "/api/import", {
+      profiles: [{
+        order: 0,
+        layers: { "0": { keybindingData: { boundKeys: [{ componentIdentifier: "F11", target: { bindingValue: "Multimedia_Fun_6" } }] } } }
+      }]
+    });
+    assertEq("MediaVolumeUp", mediaImp.profiles[0].layers[0].keybindings.remaps[0].targetKey, "WebHID CORE Multimedia_Fun_6 import");
+
+    const probe = await backend.probeUnsupportedBoard();
+    assertEq(true, probe && probe.success, "WebHID board probe succeeds");
+    assertEq("0x342D:0xE999", probe.devices[0].vidPid, "WebHID board probe reads unmapped VID:PID");
+    assertEq(false, probe.devices[0].supported, "WebHID board probe marks unmapped board unsupported");
+    assertEq(false, mockProbeDev.opened, "WebHID board probe closes handle cleanly");
+    assertEq(true, probe.issueMarkdown.includes("KBv103"), "WebHID board probe includes firmware readout");
 
     console.log(`ProtocolParityJS: ${passed} passed, ${failed} failed.`);
     process.exit(failed === 0 ? 0 : 1);
