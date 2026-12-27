@@ -425,9 +425,199 @@
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
+    function looksLikeCoreProfilesJson(root) {
+      if (!root || typeof root !== "object" || !Array.isArray(root.profiles)) return false;
+      if (Object.prototype.hasOwnProperty.call(root, "schemaVersion")) return false;
+      return root.profiles.some(item =>
+        item && typeof item === "object" && (
+          Object.prototype.hasOwnProperty.call(item, "presetLightingRecord") ||
+          Object.prototype.hasOwnProperty.call(item, "perKeyLightingRecord") ||
+          (item.layers && typeof item.layers === "object" && !Array.isArray(item.layers))
+        )
+      );
+    }
+
+    function parseRgbaColor(val, fallback) {
+      if (typeof val === "string") return P.sanitizeHexColor(val, fallback);
+      if (Array.isArray(val) && val.length >= 3) {
+        const ch = [0, 1, 2].map(i => Math.min(255, Math.max(0, Math.trunc(Number(val[i]) || 0))));
+        return `#${ch.map(c => c.toString(16).toUpperCase().padStart(2, "0")).join("")}`;
+      }
+      return fallback;
+    }
+
+    function roundMm(val, fallback) {
+      const n = Number(val);
+      if (!Number.isFinite(n)) return fallback;
+      return Math.round(Math.min(4.0, Math.max(0.1, n)) * 10) / 10;
+    }
+
+    function extractCoreKeyId(obj, prop) {
+      const v = obj && obj[prop];
+      if (typeof v === "string") return v;
+      if (v && typeof v === "object") return v.keyIdentifier || v.key || null;
+      return null;
+    }
+
+    function importCoreProfilesJson(root) {
+      const hasPhys = (k) => Boolean(k) && Object.prototype.hasOwnProperty.call(P.PHYSICAL_KEY_MAP_100, k);
+      const hasHid = (k) => Boolean(k) && Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, k);
+      const selected = root.profiles
+        .filter(p => p && typeof p === "object")
+        .sort((a, b) => (Number(a.order ?? 99) - Number(b.order ?? 99)))
+        .slice(0, 3);
+      const data = P.createDefaultStudioData();
+
+      for (let pIdx = 0; pIdx < selected.length && pIdx < 3; pIdx++) {
+        const src = selected[pIdx];
+        const dst = data.profiles[pIdx];
+        dst.index = pIdx;
+        dst.name = `CORE Profile ${pIdx + 1}`;
+        dst.activeLayerIndex = Math.min(2, Math.max(0, Math.trunc(src.activeLayerIndex ?? 0)));
+
+        const preset = src.presetLightingRecord;
+        if (preset && typeof preset === "object") {
+          const eff = String(preset.effectIdentifier || "NormallyOn");
+          const effKey = eff.toLowerCase();
+          dst.baseLighting = {
+            effect: Object.prototype.hasOwnProperty.call(P.EFFECT_MAP, effKey) ? P.REVERSE_EFFECT_MAP[P.EFFECT_MAP[effKey]] : "NormallyOn",
+            multicolor: Boolean(preset.multicolorMode),
+            color: Array.isArray(preset.colors) && preset.colors.length > 0 ? parseRgbaColor(preset.colors[0], "#E6EDF7") : "#E6EDF7",
+            brightness: Math.min(100, Math.max(0, Math.trunc(preset.brightness ?? 80))),
+            speed: Math.min(100, Math.max(0, Math.trunc(preset.speed ?? 50)))
+          };
+        }
+
+        dst.perKeyLighting = { brightness: 100, keys: [] };
+        const pkLed = src.perKeyLightingRecord;
+        if (pkLed && typeof pkLed === "object") {
+          dst.perKeyLighting.brightness = Math.min(100, Math.max(0, Math.trunc(pkLed.brightness ?? 100)));
+          if (Array.isArray(pkLed.keyLightingRecords)) {
+            for (const item of pkLed.keyLightingRecords) {
+              if (!item || typeof item !== "object") continue;
+              const keyId = item.keyIdentifier;
+              if (!keyId || (keyId !== "Badge" && keyId !== "Sidelight" && !hasPhys(keyId))) continue;
+              dst.perKeyLighting.keys.push({
+                key: keyId,
+                color: parseRgbaColor(item.color, "#FF3B30"),
+                breathing: Boolean(item.breathing)
+              });
+            }
+          }
+        }
+
+        const perf = src.keyboardPerformanceRecord && typeof src.keyboardPerformanceRecord === "object" ? src.keyboardPerformanceRecord : {};
+        const fallbackPoll = Number(perf.pollingRate ?? 1000);
+        const fallbackDeb = Number(perf.inputLatency ?? 2);
+        const layersObj = src.layers && typeof src.layers === "object" ? src.layers : {};
+
+        for (let lIdx = 0; lIdx < 3; lIdx++) {
+          const dstLayer = dst.layers[lIdx];
+          dstLayer.index = lIdx;
+          dstLayer.actuation.perKey = [];
+          dstLayer.keybindings = { remaps: [], modTaps: [], toggles: [], dks: [] };
+          const srcLayer = layersObj[String(lIdx)];
+          if (!srcLayer || typeof srcLayer !== "object") continue;
+
+          const poll = Number(srcLayer.pollingRate ?? fallbackPoll);
+          dstLayer.pollingRateHz = Object.prototype.hasOwnProperty.call(P.POLLING_RATE_MAP, poll) ? poll : 1000;
+          dstLayer.debounceMs = Math.min(20, Math.max(0, Math.trunc(srcLayer.inputLatency ?? fallbackDeb)));
+
+          const he = srcLayer.HEProperties;
+          if (he && typeof he === "object") {
+            dstLayer.actuation.deadzoneMm = roundMm(he.actuationDeadzoneValue, 3.7);
+            if (he.globalActuationState && typeof he.globalActuationState === "object") {
+              const g = he.globalActuationState;
+              dstLayer.actuation.global = {
+                pressMm: roundMm(g.actuationPressValue, 2.0),
+                rapidTrigger: Boolean(g.rapidTriggerEnabled),
+                rtPressMm: roundMm(g.rapidTriggerPressValue, 0.2),
+                rtReleaseMm: roundMm(g.rapidTriggerReleaseValue, 0.3)
+              };
+            }
+            const perKeyArr = Array.isArray(he.perKeyAcutationStates) ? he.perKeyAcutationStates
+              : (Array.isArray(he.perKeyActuationStates) ? he.perKeyActuationStates : []);
+            for (const item of perKeyArr) {
+              if (!item || !hasPhys(item.keyIdentifier)) continue;
+              dstLayer.actuation.perKey.push({
+                key: item.keyIdentifier,
+                pressMm: roundMm(item.actuationPressValue, 1.0),
+                rapidTrigger: Boolean(item.rapidTriggerEnabled),
+                rtPressMm: roundMm(item.rapidTriggerPressValue, 0.2),
+                rtReleaseMm: roundMm(item.rapidTriggerReleaseValue, 0.3)
+              });
+            }
+            if (Array.isArray(he.keyBindings_modTap)) {
+              for (const item of he.keyBindings_modTap) {
+                const trigger = item && item.triggerKeyIdentifier;
+                const tap = extractCoreKeyId(item, "tapAction");
+                const hold = extractCoreKeyId(item, "holdAction") || trigger;
+                if (hasPhys(trigger) && hasHid(tap) && hasHid(hold)) {
+                  dstLayer.keybindings.modTaps.push({
+                    triggerKey: trigger,
+                    tapKey: tap,
+                    holdKey: hold,
+                    holdTimeoutMs: Math.min(1000, Math.max(10, Math.trunc(item.holdTimeout ?? 200)))
+                  });
+                }
+              }
+            }
+            if (Array.isArray(he.keyBindings_toggle)) {
+              for (const item of he.keyBindings_toggle) {
+                const trigger = item && item.triggerKeyIdentifier;
+                const action = extractCoreKeyId(item, "toggleAction");
+                if (hasPhys(trigger) && hasHid(trigger) && hasHid(action)) {
+                  dstLayer.keybindings.toggles.push({
+                    triggerKey: trigger,
+                    toggleKey: action,
+                    toggleType: Math.min(1, Math.max(0, Math.trunc(item.toggleType ?? 1)))
+                  });
+                }
+              }
+            }
+            if (Array.isArray(he.keyBindings_dynamicKeystroke)) {
+              for (const item of he.keyBindings_dynamicKeystroke) {
+                const trigger = item && item.triggerKeyIdentifier;
+                if (!hasPhys(trigger) || !item.keys || typeof item.keys !== "object") continue;
+                const readPt = (slot) => {
+                  const pt = item.keys[slot];
+                  const k = pt && (pt.keyIdentifier || pt.key);
+                  return hasHid(k) ? { key: k, continuous: Boolean(pt.continuous) } : null;
+                };
+                const dks = {
+                  triggerKey: trigger,
+                  stageOneMm: roundMm(item.stageOneActuation, 1.0),
+                  stageOnePress: readPt("0"),
+                  stageTwoPress: readPt("1"),
+                  stageTwoRelease: readPt("2"),
+                  stageOneRelease: readPt("3")
+                };
+                if (dks.stageOnePress || dks.stageTwoPress || dks.stageTwoRelease || dks.stageOneRelease) {
+                  dstLayer.keybindings.dks.push(dks);
+                }
+              }
+            }
+          }
+
+          const bound = srcLayer.keybindingData && Array.isArray(srcLayer.keybindingData.boundKeys) ? srcLayer.keybindingData.boundKeys : [];
+          for (const item of bound) {
+            const source = item && item.componentIdentifier;
+            const targetKey = item && item.target && (item.target.keyIdentifier || item.target.key);
+            if (hasPhys(source) && hasHid(targetKey)) {
+              dstLayer.keybindings.remaps.push({ sourceKey: source, targetKey, modifier1: null, modifier2: null });
+            }
+          }
+        }
+      }
+      return P.sanitizeStudioData(data);
+    }
+
     function importProfiles(parsed) {
+      if (looksLikeCoreProfilesJson(parsed)) {
+        return saveData(importCoreProfilesJson(parsed));
+      }
       if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0 || parsed.profiles.length > 3) {
-        throw new Error("Invalid profile JSON: expected 1 to 3 Studio profiles (CORE import requires desktop app).");
+        throw new Error("Invalid profile JSON: expected a Studio export or Glorious CORE DeviceProfiles.json.");
       }
       return saveData(parsed);
     }

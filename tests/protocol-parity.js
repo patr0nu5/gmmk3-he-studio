@@ -183,5 +183,64 @@ for (let id = 0; id <= 18; id++) {
   assertEq(65, Object.keys(P.PHYSICAL_KEY_MAP_65).length, "65% 65 keys");
 }
 
-console.log(`ProtocolParityJS: ${passed} passed, ${failed} failed.`);
-process.exit(failed === 0 ? 0 : 1);
+{
+  const fs = require("fs");
+  const vm = require("vm");
+  const store = new Map();
+  const sandbox = {
+    window: { GMMK3_PROTOCOL: P },
+    navigator: {},
+    localStorage: {
+      getItem: (k) => store.has(k) ? store.get(k) : null,
+      setItem: (k, v) => store.set(k, String(v))
+    },
+    structuredClone,
+    URL,
+    Date,
+    Math,
+    Number,
+    String,
+    Boolean,
+    Array,
+    Object,
+    Map,
+    Set,
+    Uint8Array,
+    Promise,
+    Error,
+    setTimeout
+  };
+  vm.runInNewContext(fs.readFileSync(require("path").join(__dirname, "../wwwroot/webhid-backend.js"), "utf8"), sandbox);
+  const backend = sandbox.window.GMMK3_WEBHID.create();
+  const coreSample = {
+    profiles: [{
+      order: 0,
+      activeLayerIndex: 0,
+      presetLightingRecord: { effectIdentifier: "NormallyOn", multicolorMode: false, colors: [[255, 16, 32, 1]], brightness: 90, speed: 50 },
+      perKeyLightingRecord: { brightness: 100, keyLightingRecords: [{ keyIdentifier: "Badge", color: [0, 255, 128, 1], breathing: true }] },
+      layers: {
+        "0": {
+          pollingRate: 8000,
+          inputLatency: 2,
+          HEProperties: {
+            actuationDeadzoneValue: 3.8,
+            globalActuationState: { actuationPressValue: 2.0, rapidTriggerEnabled: false, rapidTriggerPressValue: 0.2, rapidTriggerReleaseValue: 0.3 },
+            perKeyAcutationStates: [{ keyIdentifier: "KeyW", actuationPressValue: 0.4, rapidTriggerEnabled: true, rapidTriggerPressValue: 0.1, rapidTriggerReleaseValue: 0.2 }]
+          }
+        }
+      }
+    }]
+  };
+  backend.send("POST", "/api/import", coreSample).then(imported => {
+    assertEq("#FF1020", imported.profiles[0].baseLighting.color, "WebHID CORE import base color");
+    assertEq(90, imported.profiles[0].baseLighting.brightness, "WebHID CORE import base brightness");
+    assertEq("Badge", imported.profiles[0].perKeyLighting.keys[0].key, "WebHID CORE import Badge");
+    assertEq("#00FF80", imported.profiles[0].perKeyLighting.keys[0].color, "WebHID CORE import Badge color");
+    assertEq(true, imported.profiles[0].perKeyLighting.keys[0].breathing, "WebHID CORE import Badge breathing");
+    assertEq(8000, imported.profiles[0].layers[0].pollingRateHz, "WebHID CORE import polling");
+    assertEq(0.4, imported.profiles[0].layers[0].actuation.perKey[0].pressMm, "WebHID CORE import KeyW 0.4mm");
+    assertEq(true, imported.profiles[0].layers[0].actuation.perKey[0].rapidTrigger, "WebHID CORE import KeyW RT");
+    console.log(`ProtocolParityJS: ${passed} passed, ${failed} failed.`);
+    process.exit(failed === 0 ? 0 : 1);
+  });
+}
