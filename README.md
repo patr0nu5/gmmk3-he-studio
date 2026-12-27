@@ -20,19 +20,19 @@ I wrote this because Glorious CORE is genuinely awful spaghetti code. On my boar
 - Key remaps (including Media controls, Mouse scroll/buttons, Display brightness, Profile/Layer cycle, LED brightness, and Disabled/Off), **full Rotary Knob rebinding** (presets or any custom key/modifier for Rotate Right, Rotate Left, and Knob Press across 100%, 75%, and 65%), **Onboard Hardware Macros** (live key recorder + editable step timeline with exact ms delays, Play Once / While Held / Toggle modes, up to 16 flash slots, plus CORE `Macros.json` import), Mod-Tap, Toggle keys, 4-point DKS, and 1-click Mac `Cmd`/`Opt` swap
 - Guided switch calibration wizard (with hands-off rest countdown, optional manual row checklist, and post-calibration Live Heatmap & Travel verification using proper 65-byte HID reports)
 - Built-in live Key Heatmap (`1x/2x/3x+` press counts + missing keys list) & Chatter Tester (< 20 ms double-press detection), plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`)
-- Onboard flash sync on startup and USB reconnect for what the firmware lets you read (active slot, base lighting, actuation mode, sleep timer, firmware versions, wireless battery %, and USB polling rate)
-- Sleep / Standby idle timer (`0x12` / `0x92`), built-in firmware actuation mode switcher (`0x1D`), **Safe Paced Hardware Reset** (resets a layer or full profile cleanly without triggering Glorious CORE's freeze-on-reset bug), and a 1-click `Save All` button for unsaved tabs
+- Onboard flash sync on startup and USB reconnect for what the firmware lets you read (active slot, base lighting, actuation mode, sleep timer, firmware versions, wireless battery % + charging status, and USB polling rate)
+- Sleep / Standby idle timer, built-in firmware actuation mode switcher, **Safe Paced Hardware Reset** (resets a layer or full profile cleanly without triggering Glorious CORE's freeze-on-reset bug), and a 1-click `Save All` button for unsaved tabs
 - Copy Profile/Layer, Reset Local Profiles, and 1-click import from Glorious CORE's `DeviceProfiles.json` and `Macros.json`
 - Native Win32 `WM_INPUT` polling tester and USB polling descriptor check
 
 ## Supported boards
 
-All 18 GMMK 3 HE & PRO HE models (66 USB and 2.4 GHz wireless receiver VID:PIDs) are mapped and auto-detected on connect (Bluetooth `0xFF55` is not yet supported):
+All 18 GMMK 3 HE & PRO HE models (66 USB and 2.4 GHz wireless receiver revisions) are mapped and auto-detected on connect (Bluetooth mode is not yet supported):
 
-- **100% ANSI & ISO**: GMMK 3 HE 100 Wired, GMMK 3 PRO HE 100 Wired, and GMMK 3 PRO HE 100 Wireless (USB + 2.4 GHz receiver + battery %)
-- **75% ANSI & ISO**: GMMK 3 HE 75 Wired, GMMK 3 PRO HE 75 Wired, and GMMK 3 PRO HE 75 Wireless (USB + 2.4 GHz receiver + battery %)
-- **65% ANSI & ISO**: GMMK 3 HE 65 Wired, GMMK 3 PRO HE 65 Wired, and GMMK 3 PRO HE 65 Wireless (USB + 2.4 GHz receiver + battery %)
-- Tested personally on 100% Wired ANSI (`KBv103` / `LEDv102`). All other layouts, ISO mappings, and wireless VID:PIDs come directly from Glorious CORE's protocol tables.
+- **100% ANSI & ISO**: GMMK 3 HE 100 Wired, GMMK 3 PRO HE 100 Wired, and GMMK 3 PRO HE 100 Wireless (USB + 2.4 GHz receiver + live battery % & charge state)
+- **75% ANSI & ISO**: GMMK 3 HE 75 Wired, GMMK 3 PRO HE 75 Wired, and GMMK 3 PRO HE 75 Wireless (USB + 2.4 GHz receiver + live battery % & charge state)
+- **65% ANSI & ISO**: GMMK 3 HE 65 Wired, GMMK 3 PRO HE 65 Wired, and GMMK 3 PRO HE 65 Wireless (USB + 2.4 GHz receiver + live battery % & charge state)
+- Tested personally on 100% Wired ANSI (`KBv103` / `LEDv102`). All other layouts, ISO mappings, and wireless IDs come directly from Glorious CORE's protocol tables.
 
 ## Running it
 
@@ -59,13 +59,12 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj
 node tests\protocol-parity.js
 ```
 
-## Quirks I ran into on KBv103
+## Hardware & firmware notes
 
-- **AMD chipset USB ports**: On my B650 board, plugging the keyboard into the chipset USB 3.20 controller caused it to soft-lock on polling-rate changes and resets until unplugged. Moving it to a rear CPU-direct USB port fixed it immediately.
-- **Badge LED**: Glorious CORE tries to set the badge at the wrong hardware slot, which is why badge lighting never saves in CORE. On 100% ANSI `KBv103`, the real badge LED is an unused matrix slot right above NumLock, so clicking the Badge in Per-Key Paint works for both static and breathing colors.
-- **Sidelights**: On `KBv103` / `LEDv102`, the side strips always follow Whole Keyboard Base Lighting (there is no working independent sidelight command on stock firmware). If you want the sidelights a different color than your keys, set Base Lighting to the sidelight color, click Paint -> All for your keys, and paint the Badge separately.
-- **100% brightness bug**: Sending firmware brightness level 20 actually drops base gain to ~71% (clamping white to `#B4B4B4`), making 100% dimmer than 95% in Glorious CORE. Studio caps 100% to level 19 so you get full brightness.
-- **Reading flash**: The board only lets you read back active profile/layer, base lighting, actuation mode, sleep timer, firmware versions, and live key travel. Per-key actuation, per-key RGB, and keybindings are write-only on firmware, so those live in `%AppData%\GMMK3-HE-Studio\profiles.json`.
+- **AMD chipset USB ports**: On my B650 board, plugging into the chipset USB 3.20 controller caused soft-locks on polling-rate changes and resets until unplugged. Moving to a rear CPU-direct USB port fixed it immediately.
+- **8000 Hz polling stability**: On `KBv103`, `8000 Hz` polling can occasionally cause brief LED blinks or dropped keypresses (especially after waking Windows from sleep). Drop to `4000 Hz` or `1000 Hz` if you run into it.
+- **Sidelights**: On `KBv103` / `LEDv102`, the side strips always follow Whole Keyboard Base Lighting (there is no working independent sidelight command on stock firmware). For two-tone keys and sidelights, set Base Lighting to the sidelight color, click Paint -> All for the keys, and paint the Badge separately.
+- **Reading flash**: The board only exposes active profile/layer, base lighting, actuation mode, sleep timer, wireless battery %, firmware versions, and live key travel for read-back. Per-key actuation, per-key RGB, keybindings, and macros are write-only in firmware, so Studio saves them locally in browser `localStorage` or `%AppData%\GMMK3-HE-Studio\profiles.json`.
 - No firmware flashing here.
 
 ## HID notes (`UsagePage 0xFFFF`)
