@@ -6,9 +6,11 @@ WebHID configurator and native Windows HID tool for Glorious GMMK 3 HE and PRO H
 
 I wrote this because Glorious CORE is genuinely awful spaghetti code. On my board it refused to save lighting, kept snapping back to Glorious Mode, froze the whole keyboard whenever I hit reset, and even sends 64-byte buffers on Windows where the HID feature report is 65 bytes (so switch calibration just fails). Got sick of fighting an Electron tray app that silently drops writes and built a small .NET tool + WebHID frontend instead.
 
+![Live RGB Lighting Preview](assets/lighting-preview.gif)
+
 ![Actuation and Rapid Trigger](assets/actuation.png)
 
-![Live RGB Lighting Preview](assets/lighting.png)
+![Reactive Ripple Preview](assets/reactive-preview.gif)
 
 ## What works
 
