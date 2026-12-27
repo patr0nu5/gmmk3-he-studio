@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text;
-using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
 
 namespace Gmmk3HeStudio;
@@ -279,20 +278,6 @@ public sealed class HidTransport : IDisposable
         return (null, false);
     }
 
-    private static bool IsDynamicLightingEnabled()
-    {
-        try
-        {
-            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Lighting");
-            object? val = key?.GetValue("AmbientLightingEnabled");
-            return val is int i && i != 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     private static bool IsGloriousCoreRunning()
     {
         try
@@ -338,7 +323,7 @@ public sealed class HidTransport : IDisposable
             InputPath = inPath,
             GloriousCoreRunning = IsGloriousCoreRunning(),
             GloriousCoreProfilesAvailable = CoreImporter.IsLocalDatastoreAvailable(),
-            DynamicLightingEnabled = IsDynamicLightingEnabled(),
+            DynamicLightingEnabled = false,
             UsbController = usbCtrl,
             ChipsetUsbWarning = chipsetWarn,
             UsbPolling = usbPolling,

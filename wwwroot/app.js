@@ -796,7 +796,6 @@
       warns.push("WebHID requires Chrome, Edge, Brave, or Opera. You can still preview layouts and effects, or grab the Windows exe from GitHub Releases.");
     }
     if (s.gloriousCoreRunning) warns.push("Close Glorious CORE so it does not conflict with HID writes.");
-    if (s.dynamicLightingEnabled) warns.push("Turn off Windows Dynamic Lighting in Personalization settings.");
     if (s.chipsetUsbWarning) warns.push("AMD Chipset USB (DEV_43F7) detected. Move the keyboard to a rear CPU-direct USB port.");
     if (s.connected && fl && fl.actuationModeCode != null && fl.actuationModeCode !== 3) {
       warns.push(`Board is in built-in "${fl.actuationModeName}" actuation mode. Click Save Actuation to enable custom settings.`);

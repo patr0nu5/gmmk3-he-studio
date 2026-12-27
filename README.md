@@ -36,7 +36,7 @@ Wired ANSI models are mapped and auto-detected on connect (no wireless/BT or ISO
 
 ## Running it
 
-Close Glorious CORE completely (check the system tray) and turn off Windows Dynamic Lighting (`Settings -> Personalization -> Dynamic Lighting`), otherwise Windows fights the keyboard for RGB control.
+Close Glorious CORE completely (check the system tray) before connecting, otherwise it fights over the USB HID interface.
 
 **In the browser (WebHID, no install - Windows, Linux, macOS):**
 Open https://patr0nu5.github.io/gmmk3-he-studio/ in Chrome, Edge, Brave, or Opera and click `Connect Keyboard`. Everything runs locally in your browser (profiles save to `localStorage`, and export/import JSON works as usual). On Linux, add a udev rule so Chromium can open `hidraw` without root:

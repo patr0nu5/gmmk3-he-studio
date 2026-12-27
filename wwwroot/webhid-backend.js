@@ -916,6 +916,19 @@
       });
     }
 
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      const stopVizOnUnload = () => {
+        if (!vizActive || !featureDev || !featureDev.opened) return;
+        vizActive = false;
+        detachInput();
+        try {
+          featureDev.sendFeatureReport(0, P.buildVisualization(false).subarray(1)).catch(() => {});
+        } catch {}
+      };
+      window.addEventListener("pagehide", stopVizOnUnload);
+      window.addEventListener("beforeunload", stopVizOnUnload);
+    }
+
     return {
       get: (path) => handleRequest("GET", path),
       send: (method, path, body) => handleRequest(method, path, body),
