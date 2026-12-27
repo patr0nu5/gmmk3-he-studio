@@ -285,6 +285,10 @@ for (let id = 0; id <= 18; id++) {
     assertEq(2, profEvt && profEvt.profileIndex, "WebHID ReportID=5 profile_changed profile=2");
     assertEq(1, profEvt && profEvt.layerIndex, "WebHID ReportID=5 profile_changed layer=1");
 
+    await backend.disconnect();
+    const afterDisc = await backend.get("/api/status?fw=false&flash=false");
+    assertEq(false, afterDisc.connected, "WebHID disconnect stays disconnected");
+
     console.log(`ProtocolParityJS: ${passed} passed, ${failed} failed.`);
     process.exit(failed === 0 ? 0 : 1);
   })();

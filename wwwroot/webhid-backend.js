@@ -23,6 +23,7 @@
     let inputDev = null;
     let connectedSpec = null;
     let vizActive = false;
+    let manualDisconnect = false;
     let ioChain = Promise.resolve();
     const listeners = new Set();
     const recentLogs = [];
@@ -191,6 +192,7 @@
       const dev = picked.find(d => hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) || picked[0];
       const spec = P.findSupportedSpec(dev.vendorId, dev.productId);
       if (!spec) throw new Error("Unsupported HID device selected.");
+      manualDisconnect = false;
       featureDev = dev;
       connectedSpec = spec;
       await ensureOpen(featureDev);
@@ -200,7 +202,11 @@
     }
 
     async function disconnect() {
+      manualDisconnect = true;
       detachInput();
+      if (vizActive && featureDev) {
+        try { await sendFeatureNoLock(P.buildVisualization(false)); } catch {}
+      }
       if (inputDev && inputDev !== featureDev && inputDev.opened) {
         try { await inputDev.close(); } catch {}
       }
@@ -216,7 +222,7 @@
 
     async function getStatus(queryFirmware = true, queryFlash = true) {
       const supported = "hid" in navigator;
-      if (supported && !featureDev) {
+      if (supported && !featureDev && !manualDisconnect) {
         await bindPairedDevices();
       }
       const status = {
@@ -903,7 +909,7 @@
         }
       });
       navigator.hid.addEventListener("connect", async () => {
-        if (!featureDev && await bindPairedDevices()) {
+        if (!featureDev && !manualDisconnect && await bindPairedDevices()) {
           log(`WebHID reconnected: ${connectedSpec.name}`);
           emit({ type: "device_changed" });
         }
