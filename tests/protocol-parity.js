@@ -184,7 +184,7 @@ for (let id = 0; id <= 18; id++) {
 
   assertEq(108, P.getRemapPhysicalKey("100", "EncoderUp"), "JS 100% EncoderUp=108");
   assertEq(109, P.getRemapPhysicalKey("100", "EncoderDown"), "JS 100% EncoderDown=109");
-  assertEq(null, P.getRemapPhysicalKey("100", "EncoderClick"), "JS 100% EncoderClick null");
+  assertEq(102, P.getRemapPhysicalKey("100", "EncoderClick"), "JS 100% EncoderClick=102");
   assertEq(59, P.getRemapPhysicalKey("75", "EncoderUp"), "JS 75% EncoderUp=59");
   assertEq(65, P.getRemapPhysicalKey("75", "EncoderDown"), "JS 75% EncoderDown=65");
   assertEq(84, P.getRemapPhysicalKey("75", "EncoderClick"), "JS 75% EncoderClick=84");
@@ -413,11 +413,13 @@ for (let id = 0; id <= 18; id++) {
     sentReports.length = 0;
     const knobClr = await backend.send("POST", "/api/keybindings/clear", { profileIndex: 0, layerIndex: 0, key: "RotaryEncoder" });
     assertEq(true, knobClr.success, "WebHID reset RotaryEncoder succeeds");
-    assertEq(2, sentReports.length, "WebHID 100% RotaryEncoder reset sends 2 packets (CW+CCW)");
+    assertEq(3, sentReports.length, "WebHID 100% RotaryEncoder reset sends 3 packets (CW+CCW+Click)");
     assertEq(108, sentReports[0][2], "WebHID reset EncoderUp phys=108");
     assertEq(233, sentReports[0][10], "WebHID reset EncoderUp restores Vol+ 233");
     assertEq(109, sentReports[1][2], "WebHID reset EncoderDown phys=109");
     assertEq(234, sentReports[1][10], "WebHID reset EncoderDown restores Vol- 234");
+    assertEq(102, sentReports[2][2], "WebHID reset EncoderClick phys=102");
+    assertEq(226, sentReports[2][10], "WebHID reset EncoderClick restores Mute 226");
     await backend.disconnect();
 
     const probe = await backend.probeUnsupportedBoard();

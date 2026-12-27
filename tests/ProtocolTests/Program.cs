@@ -494,7 +494,7 @@ void AssertEq<T>(T expected, T actual, string name)
 
     AssertEq(true, Protocol.TryGetRemapPhysicalKey("100", "EncoderUp", out byte encUp100) && encUp100 == 108, "100% EncoderUp=108");
     AssertEq(true, Protocol.TryGetRemapPhysicalKey("100", "EncoderDown", out byte encDn100) && encDn100 == 109, "100% EncoderDown=109");
-    AssertEq(false, Protocol.TryGetRemapPhysicalKey("100", "EncoderClick", out _), "100% EncoderClick excluded from OOB 255");
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("100", "EncoderClick", out byte encClk100) && encClk100 == 102, "100% EncoderClick=102");
     AssertEq(true, Protocol.TryGetRemapPhysicalKey("75", "EncoderUp", out byte encUp75) && encUp75 == 59, "75% EncoderUp=59");
     AssertEq(true, Protocol.TryGetRemapPhysicalKey("75", "EncoderDown", out byte encDn75) && encDn75 == 65, "75% EncoderDown=65");
     AssertEq(true, Protocol.TryGetRemapPhysicalKey("75", "EncoderClick", out byte encClk75) && encClk75 == 84, "75% EncoderClick=84");

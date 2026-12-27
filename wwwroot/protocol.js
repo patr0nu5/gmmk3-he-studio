@@ -155,7 +155,7 @@
     LedBrightnessDown: [13, 2, 2, 0]
   };
 
-  const ROTARY_KEY_MAP_100 = { EncoderUp: 108, EncoderDown: 109 };
+  const ROTARY_KEY_MAP_100 = { EncoderUp: 108, EncoderDown: 109, EncoderClick: 102 };
   const ROTARY_KEY_MAP_COMPACT = { EncoderUp: 59, EncoderDown: 65, EncoderClick: 84 };
 
   function getRotaryKeyMap(layout) {

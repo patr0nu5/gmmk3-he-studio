@@ -17,7 +17,7 @@ I wrote this because Glorious CORE is genuinely awful spaghetti code. On my boar
 - Actuation (0.1 to 4.0 mm), Rapid Trigger press/release sensitivity, bottom deadzone, and per-key overrides
 - Live Hall Effect travel readout so you can see if a switch is actually triggering early
 - Whole-keyboard base lighting (all 19 built-in firmware effects with a live animated preview right on the UI board, plus the 100% brightness clamping bug fixed) and a drag-to-paint per-key editor with right-click eyedropper and `Ctrl+Z` / `Ctrl+Y` undo/redo that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
-- Key remaps (including Media controls, Mouse scroll/buttons, Display brightness, Profile/Layer cycle, LED brightness, and Disabled/Off), **full Rotary Knob rebinding** (presets or any custom key/modifier for Rotate Right, Rotate Left, and Knob Click on 75%/65%), Mod-Tap, Toggle keys, and 4-point DKS
+- Key remaps (including Media controls, Mouse scroll/buttons, Display brightness, Profile/Layer cycle, LED brightness, and Disabled/Off), **full Rotary Knob rebinding** (presets or any custom key/modifier for Rotate Right, Rotate Left, and Knob Press across 100%, 75%, and 65%), Mod-Tap, Toggle keys, and 4-point DKS
 - Guided switch calibration wizard (with hands-off rest countdown, optional manual row checklist, and post-calibration Live Heatmap & Travel verification using proper 65-byte HID reports)
 - Built-in live Key Heatmap (`1x/2x/3x+` press counts + missing keys list) & Chatter Tester (< 20 ms double-press detection), plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`) for reporting unsupported ISO or Wireless models
 - Onboard flash sync on startup for what the firmware lets you read (active slot, base lighting, actuation mode, firmware version, USB polling rate)
@@ -75,7 +75,7 @@ Config writes go over `Usage 0x02` as 65-byte Feature Reports (`ReportId = 0`). 
 
 - `0x1D` / `0x9D`: set (`mode=3`) or get actuation mode (`0` Comfort, `1` Sensitive, `2` Game, `3` Custom)
 - `0x1A` / `0x9A`: global/per-key actuation, Rapid Trigger, Mod-Tap, Toggle, DKS, clear HE (`0x9A` echoes request on `KBv103`)
-- `0x13` / `0x93`: keystroke remap (`0x93` echoes request on `KBv103`)
+- `0x13` / `0x93`: keystroke remap including Rotary Knob (`EncoderUp`/`EncoderDown`/`EncoderClick` = `108`/`109`/`102` on 100%, `59`/`65`/`84` on 75% and 65%; `0x93` echoes request on `KBv103`)
 - `0x07`, `0x08` / `0x87`, `0x88`: base and side LED reports (`0..18` effect IDs; brightness capped at level `19` to avoid level `20` 71% drop; on `LEDv102`, `0x07` drives keys + sidelights + un-overridden badge while `0x08` persists to `0x88` without affecting physical sidelights)
 - `0x0C` (9 pages) + `0x51` (3 pages): per-key RGB colors and modes (Badge LED slots: `102` on 100%, `84` on 75%, `86` on 65%; slots `128..158` are ignored on `LEDv102`; `0x8C`/`0xD1` read-back unsupported)
 - `0x05` / `0x85`: active profile & layer

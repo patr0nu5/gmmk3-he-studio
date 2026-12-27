@@ -161,7 +161,7 @@
   };
 
   const KNOB_PRESETS = {
-    volume: { label: "Volume", cw: ["MediaVolumeUp", "", ""], ccw: ["MediaVolumeDown", "", ""] },
+    volume: { label: "Volume", cw: ["MediaVolumeUp", "", ""], ccw: ["MediaVolumeDown", "", ""], click: ["MediaMute", "", ""] },
     led: { label: "LED Brightness", cw: ["LedBrightnessUp", "", ""], ccw: ["LedBrightnessDown", "", ""] },
     scrollV: { label: "Scroll Vertical", cw: ["MouseScrollDown", "", ""], ccw: ["MouseScrollUp", "", ""] },
     scrollH: { label: "Scroll Horizontal", cw: ["MouseScrollRight", "", ""], ccw: ["MouseScrollLeft", "", ""] },
@@ -171,7 +171,7 @@
     screen: { label: "Display Brightness", cw: ["ScreenBrightnessUp", "", ""], ccw: ["ScreenBrightnessDown", "", ""] },
     profile: { label: "Profile Cycle", cw: ["ProfileCycleUp", "", ""], ccw: ["ProfileCycleDown", "", ""] },
     layer: { label: "Layer Cycle", cw: ["LayerCycleUp", "", ""], ccw: ["LayerCycleDown", "", ""] },
-    off: { label: "Disabled", cw: ["None", "", ""], ccw: ["None", "", ""] }
+    off: { label: "Disabled", cw: ["None", "", ""], ccw: ["None", "", ""], click: ["None", "", ""] }
   };
 
   const SHORT_KEY_TAGS = {
@@ -1506,7 +1506,7 @@
         const isKbTab = state.activeTab === "keybindings";
         const cw = kb.remaps.find(x => x.sourceKey === "EncoderUp");
         const ccw = kb.remaps.find(x => x.sourceKey === "EncoderDown");
-        const clk = state.layoutId !== "100" ? kb.remaps.find(x => x.sourceKey === "EncoderClick") : null;
+        const clk = kb.remaps.find(x => x.sourceKey === "EncoderClick");
         const hasKnobBind = Boolean(cw || ccw || clk);
         el.classList.toggle("interactive", isKbTab);
         el.classList.toggle("selected", isKbTab && state.kbSelectedKey === "RotaryEncoder");
@@ -1514,9 +1514,9 @@
         if (isKbTab) {
           const parts = [
             `CW: ${cw ? shortKeyTag(cw.targetKey) : "VOL+"}`,
-            `CCW: ${ccw ? shortKeyTag(ccw.targetKey) : "VOL-"}`
+            `CCW: ${ccw ? shortKeyTag(ccw.targetKey) : "VOL-"}`,
+            `Click: ${clk ? shortKeyTag(clk.targetKey) : "MUTE"}`
           ];
-          if (state.layoutId !== "100") parts.push(`Click: ${clk ? shortKeyTag(clk.targetKey) : "MUTE"}`);
           el.title = `Rotary Knob (${parts.join(" | ")}) - click to rebind`;
         } else {
           el.title = "Rotary Knob (rebind on Keybindings tab)";
@@ -1933,17 +1933,12 @@
       $("#knobCcTarget").value = ccw?.targetKey || "MediaVolumeDown";
       $("#knobCcMod1").value = ccw?.modifier1 || "";
       $("#knobCcMod2").value = ccw?.modifier2 || "";
-      const hasClick = state.layoutId !== "100";
-      $("#knobClickWrap").hidden = !hasClick;
-      $("#knobClickNote").hidden = hasClick;
-      if (hasClick) {
-        $("#knobClickTarget").value = clk?.targetKey || "MediaMute";
-        $("#knobClickMod1").value = clk?.modifier1 || "";
-        $("#knobClickMod2").value = clk?.modifier2 || "";
-        syncTargetModPair("#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
-      }
+      $("#knobClickTarget").value = clk?.targetKey || "MediaMute";
+      $("#knobClickMod1").value = clk?.modifier1 || "";
+      $("#knobClickMod2").value = clk?.modifier2 || "";
       syncTargetModPair("#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
       syncTargetModPair("#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
+      syncTargetModPair("#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
       return;
     }
 
@@ -2803,6 +2798,12 @@
         $("#knobCcTarget").value = p.ccw[0];
         $("#knobCcMod1").value = p.ccw[1];
         $("#knobCcMod2").value = p.ccw[2];
+        if (p.click) {
+          $("#knobClickTarget").value = p.click[0];
+          $("#knobClickMod1").value = p.click[1];
+          $("#knobClickMod2").value = p.click[2];
+          syncTargetModPair("#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
+        }
         syncTargetModPair("#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
         syncTargetModPair("#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
         toast(`Selected ${p.label} knob preset. Click Update Knob to apply.`);
@@ -2813,12 +2814,13 @@
       const kb = curLayer().keybindings;
       const cwTgt = $("#knobCwTarget").value;
       const ccTgt = $("#knobCcTarget").value;
-      if (!cwTgt || !ccTgt) {
-        toast("Pick output actions for both Rotate Right and Rotate Left.", "err");
+      const clkTgt = $("#knobClickTarget").value;
+      if (!cwTgt || !ccTgt || !clkTgt) {
+        toast("Pick output actions for Rotate Right, Rotate Left, and Knob Press.", "err");
         return;
       }
       pushHistory();
-      kb.remaps = kb.remaps.filter(x => x.sourceKey !== "EncoderUp" && x.sourceKey !== "EncoderDown" && (state.layoutId === "100" || x.sourceKey !== "EncoderClick"));
+      kb.remaps = kb.remaps.filter(x => x.sourceKey !== "EncoderUp" && x.sourceKey !== "EncoderDown" && x.sourceKey !== "EncoderClick");
       const addKnobBind = (src, tgtSel, m1Sel, m2Sel) => {
         const tgt = $(tgtSel).value;
         if (!tgt) return;
@@ -2832,9 +2834,7 @@
       };
       addKnobBind("EncoderUp", "#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
       addKnobBind("EncoderDown", "#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
-      if (state.layoutId !== "100") {
-        addKnobBind("EncoderClick", "#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
-      }
+      addKnobBind("EncoderClick", "#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
       const prefix = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:`;
       state.pendingClearedKeys.delete(`${prefix}RotaryEncoder`);
       state.pendingClearedKeys.delete(`${prefix}EncoderUp`);

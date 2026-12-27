@@ -176,7 +176,8 @@ public static class Protocol
     public static readonly IReadOnlyDictionary<string, byte> RotaryKeyMap100 = new Dictionary<string, byte>(StringComparer.Ordinal)
     {
         ["EncoderUp"] = 108,
-        ["EncoderDown"] = 109
+        ["EncoderDown"] = 109,
+        ["EncoderClick"] = 102
     };
 
     public static readonly IReadOnlyDictionary<string, byte> RotaryKeyMapCompact = new Dictionary<string, byte>(StringComparer.Ordinal)
