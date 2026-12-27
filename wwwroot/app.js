@@ -131,7 +131,7 @@
     kbSelectedKey: null,
     pendingClearedKeys: new Set(),
     busy: false,
-    dirty: { actuation: false, lighting: false, keybindings: false }
+    dirty: { actuation: new Set(), lighting: new Set(), keybindings: new Set() }
   };
 
   const fx = {
@@ -612,11 +612,24 @@
     }
   }
 
+  function dirtySlotKey(section) {
+    if (!state.data) return "0:0";
+    const p = state.data.activeProfileIndex;
+    if (section === "lighting") return String(p);
+    return `${p}:${curProfile().activeLayerIndex}`;
+  }
+
+  function refreshDirtyButtons() {
+    $("#btnFlashActuation").classList.toggle("btn-dirty", state.dirty.actuation.has(dirtySlotKey("actuation")));
+    $("#btnFlashAllLight").classList.toggle("btn-dirty", state.dirty.lighting.has(dirtySlotKey("lighting")));
+    $("#btnFlashKeybindings").classList.toggle("btn-dirty", state.dirty.keybindings.has(dirtySlotKey("keybindings")));
+  }
+
   function markDirty(section, isDirty = true) {
-    state.dirty[section] = isDirty;
-    $("#btnFlashActuation").classList.toggle("btn-dirty", state.dirty.actuation);
-    $("#btnFlashAllLight").classList.toggle("btn-dirty", state.dirty.lighting);
-    $("#btnFlashKeybindings").classList.toggle("btn-dirty", state.dirty.keybindings);
+    const key = dirtySlotKey(section);
+    if (isDirty) state.dirty[section].add(key);
+    else state.dirty[section].delete(key);
+    refreshDirtyButtons();
   }
 
   let webHid = null;
@@ -771,6 +784,7 @@
 
     if (s.connected) {
       $("#hwPollingBadge").textContent = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (isWebHid ? "WebHID" : "-- Hz");
+      $("#hwPollingBadge").className = "mono badge-pill ok";
       const lines = [
         `${s.model} (${s.vidPid || ""})`,
         `Firmware: ${[s.firmwareWired, s.firmwareRf, s.firmwareLed].filter(Boolean).join(" / ") || "Unknown"}`,
@@ -782,6 +796,7 @@
       $("#hwDeviceInfo").textContent = lines.join("\n");
     } else {
       $("#hwPollingBadge").textContent = isWebHid ? "WebHID" : "Offline";
+      $("#hwPollingBadge").className = "mono badge-pill warn";
       $("#hwDeviceInfo").textContent = s.error || "No supported GMMK 3 HE keyboard detected.";
     }
 
@@ -909,7 +924,7 @@
     }
   }
 
-  function applyBrushToKey(keyId) {
+  function mutateBrushKey(keyId) {
     const pk = curProfile().perKeyLighting;
     const idx = pk.keys.findIndex(x => x.key === keyId);
     if (state.brushMode === "paint") {
@@ -920,6 +935,18 @@
     } else if (idx >= 0) {
       pk.keys.splice(idx, 1);
     }
+  }
+
+  function applyBrushToKey(keyId) {
+    mutateBrushKey(keyId);
+    markDirty("lighting", true);
+    renderKeyboard();
+    renderLightingPanel();
+  }
+
+  function applyBrushToKeys(keyIds) {
+    if (!keyIds.length) return;
+    keyIds.forEach(mutateBrushKey);
     markDirty("lighting", true);
     renderKeyboard();
     renderLightingPanel();
@@ -1101,7 +1128,7 @@
         b.className = "btn btn-ghost btn-xs";
         b.textContent = g.label;
         b.onclick = () => {
-          boardKeys.filter(k => k.groups.includes(g.id)).forEach(k => applyBrushToKey(k.id));
+          applyBrushToKeys(boardKeys.filter(k => k.groups.includes(g.id)).map(k => k.id));
           saveLocalOnly().catch(() => {});
         };
         quick.appendChild(b);
@@ -1133,8 +1160,8 @@
     return {
       pressMm: ov ? ov.pressMm : act.global.pressMm,
       rapidTrigger: ov ? ov.rapidTrigger : act.global.rapidTrigger,
-      rtPressMm: ov ? ov.rtPressMm : 0.1,
-      rtReleaseMm: ov ? ov.rtReleaseMm : 0.3
+      rtPressMm: ov ? ov.rtPressMm : act.global.rtPressMm,
+      rtReleaseMm: ov ? ov.rtReleaseMm : act.global.rtReleaseMm
     };
   }
 
@@ -1143,16 +1170,23 @@
     if (state.selectedKeys.size === 0) {
       Object.assign(act.global, patch);
     } else {
-      const cur = getCurrentActuationValues();
-      const next = { ...cur, ...patch };
       for (const keyId of state.selectedKeys) {
         const idx = act.perKey.findIndex(x => x.key === keyId);
+        const base = idx >= 0
+          ? act.perKey[idx]
+          : {
+              key: keyId,
+              pressMm: act.global.pressMm,
+              rapidTrigger: act.global.rapidTrigger,
+              rtPressMm: act.global.rtPressMm,
+              rtReleaseMm: act.global.rtReleaseMm
+            };
         const rec = {
           key: keyId,
-          pressMm: next.pressMm,
-          rapidTrigger: next.rapidTrigger,
-          rtPressMm: next.rtPressMm,
-          rtReleaseMm: next.rtReleaseMm
+          pressMm: patch.pressMm !== undefined ? patch.pressMm : base.pressMm,
+          rapidTrigger: patch.rapidTrigger !== undefined ? patch.rapidTrigger : base.rapidTrigger,
+          rtPressMm: patch.rtPressMm !== undefined ? patch.rtPressMm : base.rtPressMm,
+          rtReleaseMm: patch.rtReleaseMm !== undefined ? patch.rtReleaseMm : base.rtReleaseMm
         };
         if (idx >= 0) act.perKey[idx] = rec;
         else act.perKey.push(rec);
@@ -1196,13 +1230,16 @@
 
     $("#globalDeadzone").value = act.deadzoneMm;
     $("#lblDeadzone").textContent = `${act.deadzoneMm.toFixed(1)} mm`;
+    const btnClrAll = $("#btnClearAllOverrides");
+    if (btnClrAll) {
+      btnClrAll.hidden = act.perKey.length === 0;
+      btnClrAll.textContent = `Clear Per-Key Overrides (${act.perKey.length})`;
+    }
     $("#travelThreshold").style.left = `${Math.min(100, Math.max(0, (vals.pressMm / 4.0) * 100))}%`;
   }
 
   function renderLightingPanel() {
     const prof = curProfile();
-    prof.perKeyLighting.keys = prof.perKeyLighting.keys.filter(k => k.key !== "Sidelight");
-
     const b = prof.baseLighting;
     const isOff = b.effect === "LEDOFF";
     const isStatic = b.effect === "NormallyOn";
@@ -1225,6 +1262,7 @@
 
     const badge = $("#baseFlashBadge");
     const fl = state.status?.flashState;
+    const briStep = (pct) => (pct <= 0 ? 0 : Math.min(19, Math.ceil(pct / 5)));
     if (!state.status?.connected || !fl?.baseLighting) {
       badge.textContent = "Local";
       badge.className = "mono badge-pill";
@@ -1234,7 +1272,7 @@
       const colorMatches = hwCol === baseCol || (baseCol === "#FFFFFF" && hwCol === "#B4B4B4");
       const matches = hwBase.effect === b.effect
         && (isOff || isFixedRainbow || (!isStatic && b.multicolor) || colorMatches)
-        && hwBase.brightness === b.brightness
+        && (isOff || briStep(hwBase.brightness) === briStep(b.brightness))
         && (isStatic || isOff || hwBase.speed === b.speed)
         && (isStatic || isOff || isFixedRainbow || hwBase.multicolor === b.multicolor);
       badge.textContent = matches ? "Synced" : "Unsaved";
@@ -1244,7 +1282,7 @@
       badge.className = "mono badge-pill";
     }
 
-    const paintedCount = prof.perKeyLighting.keys.length;
+    const paintedCount = prof.perKeyLighting.keys.filter(k => k.key !== "Sidelight").length;
     $("#perKeyLedCount").textContent = `${paintedCount} keys`;
     $("#btnClearPerKeyLed").hidden = paintedCount === 0;
     $("#perKeyBrightness").value = prof.perKeyLighting.brightness ?? 100;
@@ -1305,18 +1343,26 @@
     else if (dks) type = "dks";
 
     $("#kbType").value = type;
+    const canToggle = LAYOUTS.assignableKeys.some(x => x.id === keyId);
+    const toggleOpt = $("#kbType").querySelector('option[value="toggle"]');
+    if (toggleOpt) toggleOpt.disabled = !canToggle;
+    if (!canToggle && type === "toggle") {
+      $("#kbType").value = "default";
+      type = "default";
+    }
     showKbSubSection(type);
 
-    $("#remapTarget").value = remap?.targetKey || keyId;
+    const fallbackKey = canToggle ? keyId : LAYOUTS.assignableKeys[0].id;
+    $("#remapTarget").value = remap?.targetKey || fallbackKey;
     $("#remapMod1").value = remap?.modifier1 || "";
     $("#remapMod2").value = remap?.modifier2 || "";
 
-    $("#mtTap").value = mt?.tapKey || keyId;
+    $("#mtTap").value = mt?.tapKey || fallbackKey;
     $("#mtHold").value = mt?.holdKey || "ShiftLeft";
     $("#mtTimeout").value = mt?.holdTimeoutMs || 200;
     $("#lblMtTimeout").textContent = `${$("#mtTimeout").value} ms`;
 
-    $("#tgAction").value = tg?.toggleKey || keyId;
+    $("#tgAction").value = tg?.toggleKey || fallbackKey;
     $("#tgType").value = String(tg?.toggleType ?? 1);
 
     $("#dksDepth").value = dks?.stageOneMm ?? 1.0;
@@ -1370,6 +1416,7 @@
     renderLightingPanel();
     renderKeybindingsPanel();
     renderPerformancePanel();
+    refreshDirtyButtons();
   }
 
   function bindEvents() {
@@ -1460,8 +1507,12 @@
         state.selectedKeys.clear();
         state.kbSelectedKey = null;
         state.pendingClearedKeys.clear();
+        state.dirty.actuation.clear();
+        state.dirty.lighting.clear();
+        state.dirty.keybindings.clear();
         markDirty("actuation", true);
         markDirty("lighting", true);
+        markDirty("keybindings", true);
         renderAll();
         toast(res.message, "ok");
       } catch (err) { toast(`CORE import failed: ${err.message}`, "err"); }
@@ -1482,8 +1533,12 @@
         state.selectedKeys.clear();
         state.kbSelectedKey = null;
         state.pendingClearedKeys.clear();
+        state.dirty.actuation.clear();
+        state.dirty.lighting.clear();
+        state.dirty.keybindings.clear();
         markDirty("actuation", true);
         markDirty("lighting", true);
+        markDirty("keybindings", true);
         renderAll();
         toast("Imported profiles JSON.");
       } catch (err) { toast(`Import failed: ${err.message}`, "err"); }
@@ -1629,6 +1684,17 @@
       toast("Selected keys reset to Global.");
     };
 
+    $("#btnClearAllOverrides").onclick = () => {
+      const act = curLayer().actuation;
+      if (act.perKey.length === 0) return;
+      act.perKey = [];
+      markDirty("actuation", true);
+      saveLocalOnly().catch(() => {});
+      renderKeyboard();
+      renderActuationPanel();
+      toast("Cleared all per-key overrides.");
+    };
+
     $("#btnFlashActuation").onclick = async () => {
       setBusy(true, "Flashing actuation...");
       try {
@@ -1645,7 +1711,9 @@
     $("#baseEffect").onchange = (e) => {
       const b = curProfile().baseLighting;
       b.effect = e.target.value;
-      if (b.effect !== "LEDOFF") {
+      if (b.effect === "LEDOFF") {
+        b.brightness = 0;
+      } else {
         if ((b.brightness ?? 0) === 0) b.brightness = 75;
         if (!MULTICOLOR_ONLY_EFFECTS.has(b.effect) && safeHex(b.color, "#000000").toUpperCase() === "#000000") {
           b.color = "#E6EDF7";
@@ -1680,6 +1748,8 @@
         saveLocalOnly().catch(() => {});
         renderKeyboard();
         renderLightingPanel();
+      } else {
+        e.target.value = safeHex(curProfile().baseLighting.color, "#E6EDF7").toUpperCase();
       }
     };
     $("#baseMulticolor").onchange = (e) => {
@@ -1712,6 +1782,8 @@
       if (/^#[0-9A-Fa-f]{6}$/.test(e.target.value)) {
         state.brushColor = e.target.value.toUpperCase();
         $("#brushColor").value = state.brushColor;
+      } else {
+        e.target.value = state.brushColor.toUpperCase();
       }
     };
     $("#brushBreathing").onchange = (e) => { state.brushBreathing = e.target.checked; };
@@ -1768,13 +1840,33 @@
         || kb.modTaps.some(x => x.triggerKey === keyId)
         || kb.toggles.some(x => x.triggerKey === keyId)
         || kb.dks.some(x => x.triggerKey === keyId);
+      const slotScope = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:${keyId}`;
+      const t = $("#kbType").value;
+      if (t === "remap" && !$("#remapTarget").value) {
+        toast("Pick an output key for Key Remap.", "err");
+        return;
+      }
+      if (t === "modtap" && !$("#mtTap").value) {
+        toast("Pick a tap action for Mod-Tap.", "err");
+        return;
+      }
+      if (t === "toggle" && (!$("#tgAction").value || !LAYOUTS.assignableKeys.some(x => x.id === keyId))) {
+        toast("Toggle mode is not supported on this key.", "err");
+        return;
+      }
+      if (t === "dks") {
+        const hasAny = Boolean($("#dksS1P").value || $("#dksS2P").value || $("#dksS2R").value || $("#dksS1R").value);
+        if (!hasAny) {
+          toast("Assign at least one DKS stage action (or pick Default).", "err");
+          return;
+        }
+      }
+
       kb.remaps = kb.remaps.filter(x => x.sourceKey !== keyId);
       kb.modTaps = kb.modTaps.filter(x => x.triggerKey !== keyId);
       kb.toggles = kb.toggles.filter(x => x.triggerKey !== keyId);
       kb.dks = kb.dks.filter(x => x.triggerKey !== keyId);
 
-      const slotScope = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:${keyId}`;
-      const t = $("#kbType").value;
       if (t === "default") {
         if (wasBound) state.pendingClearedKeys.add(slotScope);
       } else {
@@ -1831,6 +1923,9 @@
           layerIndex: curProfile().activeLayerIndex,
           key: state.kbSelectedKey
         });
+        if (res.success) {
+          state.pendingClearedKeys.delete(`${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:${state.kbSelectedKey}`);
+        }
         toast(res.message, res.success ? "ok" : "err");
         state.data = await api.get("/api/profiles");
         renderAll();
@@ -1950,6 +2045,15 @@
       renderPollingStats(evt.pollingStats);
     } else if (evt.type === "device_changed") {
       refreshStatus(true, true);
+    } else if (evt.type === "visualization_changed") {
+      const on = Boolean(evt.rawValue);
+      $("#toggleViz").checked = on;
+      $("#travelBody").hidden = !on;
+      if (!on) {
+        $("#travelFill").style.width = "0%";
+        $("#travelMm").textContent = "0.0 mm";
+        $("#travelRaw").textContent = "raw 0 / 40";
+      }
     }
   }
 

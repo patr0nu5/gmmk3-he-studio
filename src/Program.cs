@@ -319,6 +319,12 @@ app.MapPost("/api/apply/lighting", async (StudioData data, bool? baseOnly, bool?
     bool doPerKey = baseOnly != true;
     var steps = new List<(byte[], int, string)>();
 
+    if (hid.LastHardwareProfileIndex is int hwProf && hwProf != p)
+    {
+        int l = Math.Clamp(prof.ActiveLayerIndex, 0, 2);
+        steps.Add((Protocol.BuildSetProfileIndex(p, l), Protocol.DefaultDelayMs, $"Activate Profile {p + 1} / Layer {l + 1}"));
+    }
+
     if (doBase)
     {
         var (mainLed, sideLed) = Protocol.BuildBaseLightingReports(prof.BaseLighting);

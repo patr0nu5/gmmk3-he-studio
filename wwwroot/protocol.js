@@ -632,28 +632,14 @@
           actuation: {
             deadzoneMm: 3.7,
             global: { pressMm: 2.0, rapidTrigger: false, rtPressMm: 0.2, rtReleaseMm: 0.3 },
-            perKey: (p === 0 && l === 0)
-              ? [
-                  { key: "KeyW", pressMm: 0.7, rapidTrigger: true, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyA", pressMm: 0.7, rapidTrigger: true, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyS", pressMm: 0.7, rapidTrigger: true, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyD", pressMm: 0.7, rapidTrigger: true, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyQ", pressMm: 1.0, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyE", pressMm: 1.0, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyR", pressMm: 1.0, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyF", pressMm: 1.0, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "KeyG", pressMm: 1.0, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "ShiftLeft", pressMm: 0.7, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 },
-                  { key: "Space", pressMm: 0.7, rapidTrigger: false, rtPressMm: 0.1, rtReleaseMm: 0.3 }
-                ]
-              : []
+            perKey: []
           },
           keybindings: { remaps: [], modTaps: [], toggles: [], dks: [] }
         });
       }
       profiles.push({
         index: p,
-        name: p === 0 ? "Gaming (Profile 1)" : `Profile ${p + 1}`,
+        name: `Profile ${p + 1}`,
         activeLayerIndex: 0,
         layers,
         baseLighting: {
@@ -665,9 +651,7 @@
         },
         perKeyLighting: {
           brightness: 100,
-          keys: p === 0
-            ? ["KeyW", "KeyA", "KeyS", "KeyD"].map(key => ({ key, color: "#FF3B30", breathing: false }))
-            : []
+          keys: []
         }
       });
     }

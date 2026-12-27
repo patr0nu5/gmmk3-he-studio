@@ -109,7 +109,7 @@ public sealed class ProfileStore
             var profile = new KeyboardProfile
             {
                 Index = p,
-                Name = p == 0 ? "Gaming (Profile 1)" : $"Profile {p + 1}",
+                Name = $"Profile {p + 1}",
                 ActiveLayerIndex = 0,
                 BaseLighting = new BaseLightingConfig
                 {
@@ -122,14 +122,7 @@ public sealed class ProfileStore
                 PerKeyLighting = new PerKeyLightingConfig
                 {
                     Brightness = 100,
-                    Keys = p == 0
-                        ? [
-                            new PerKeyLedEntry { Key = "KeyW", Color = "#FF3B30" },
-                            new PerKeyLedEntry { Key = "KeyA", Color = "#FF3B30" },
-                            new PerKeyLedEntry { Key = "KeyS", Color = "#FF3B30" },
-                            new PerKeyLedEntry { Key = "KeyD", Color = "#FF3B30" }
-                        ]
-                        : []
+                    Keys = []
                 }
             };
 
@@ -150,21 +143,7 @@ public sealed class ProfileStore
                             RtPressMm = 0.2,
                             RtReleaseMm = 0.3
                         },
-                        PerKey = (p == 0 && l == 0)
-                            ? [
-                                new PerKeyActuationConfig { Key = "KeyW", PressMm = 0.7, RapidTrigger = true, RtPressMm = 0.1, RtReleaseMm = 0.3 },
-                                new PerKeyActuationConfig { Key = "KeyA", PressMm = 0.7, RapidTrigger = true, RtPressMm = 0.1, RtReleaseMm = 0.3 },
-                                new PerKeyActuationConfig { Key = "KeyS", PressMm = 0.7, RapidTrigger = true, RtPressMm = 0.1, RtReleaseMm = 0.3 },
-                                new PerKeyActuationConfig { Key = "KeyD", PressMm = 0.7, RapidTrigger = true, RtPressMm = 0.1, RtReleaseMm = 0.3 },
-                                new PerKeyActuationConfig { Key = "KeyQ", PressMm = 1.0, RapidTrigger = false },
-                                new PerKeyActuationConfig { Key = "KeyE", PressMm = 1.0, RapidTrigger = false },
-                                new PerKeyActuationConfig { Key = "KeyR", PressMm = 1.0, RapidTrigger = false },
-                                new PerKeyActuationConfig { Key = "KeyF", PressMm = 1.0, RapidTrigger = false },
-                                new PerKeyActuationConfig { Key = "KeyG", PressMm = 1.0, RapidTrigger = false },
-                                new PerKeyActuationConfig { Key = "ShiftLeft", PressMm = 0.7, RapidTrigger = false },
-                                new PerKeyActuationConfig { Key = "Space", PressMm = 0.7, RapidTrigger = false }
-                            ]
-                            : []
+                        PerKey = []
                     }
                 };
                 profile.Layers.Add(layer);

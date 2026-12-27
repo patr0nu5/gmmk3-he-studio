@@ -295,7 +295,9 @@ public static class Protocol
                 : prof.Name.Trim()[..Math.Min(40, prof.Name.Trim().Length)];
             prof.ActiveLayerIndex = Math.Clamp(prof.ActiveLayerIndex, 0, 2);
 
-            if (!EffectMap.ContainsKey(prof.BaseLighting.Effect ?? ""))
+            if (EffectMap.TryGetValue(prof.BaseLighting.Effect ?? "", out byte effByte) && ReverseEffectMap.TryGetValue(effByte, out string? canonEff))
+                prof.BaseLighting.Effect = canonEff;
+            else
                 prof.BaseLighting.Effect = "NormallyOn";
             prof.BaseLighting.Color = SanitizeHexColor(prof.BaseLighting.Color, "#E6EDF7");
             prof.BaseLighting.Brightness = Math.Clamp(prof.BaseLighting.Brightness, 0, 100);

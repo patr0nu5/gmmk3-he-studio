@@ -428,10 +428,20 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq((byte)1, m65[1][9 + 30], "65% Badge still mapped after skipping Numpad0");
 
     var dirty = ProfileStore.CreateDefaultData();
+    AssertEq(3, dirty.Profiles.Count, "Default data has 3 profiles");
+    AssertEq(2.0, dirty.Profiles[0].Layers[0].Actuation.Global.PressMm, "Default P1 global press is 2.0mm");
+    AssertEq(false, dirty.Profiles[0].Layers[0].Actuation.Global.RapidTrigger, "Default P1 RT is off");
+    AssertEq(0, dirty.Profiles[0].Layers[0].Actuation.PerKey.Count, "Default P1 has 0 per-key actuation overrides");
+    AssertEq(0, dirty.Profiles[0].PerKeyLighting.Keys.Count, "Default P1 has 0 painted per-key LEDs");
+
+    dirty.Profiles[0].BaseLighting.Effect = "SingleColor";
+    dirty.Profiles[1].BaseLighting.Effect = "None";
     dirty.Profiles[0].PerKeyLighting.Keys.Add(new PerKeyLedEntry { Key = null!, Color = "#FF0000" });
     dirty.Profiles[0].Layers[0].Actuation.PerKey.Add(new PerKeyActuationConfig { Key = null!, PressMm = 1.0 });
     dirty.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = null!, TargetKey = null! });
     Protocol.SanitizeStudioData(dirty);
+    AssertEq("NormallyOn", dirty.Profiles[0].BaseLighting.Effect, "Canonicalize SingleColor alias to NormallyOn");
+    AssertEq("LEDOFF", dirty.Profiles[1].BaseLighting.Effect, "Canonicalize None alias to LEDOFF");
     AssertEq(true, dirty.Profiles[0].PerKeyLighting.Keys.All(k => !string.IsNullOrEmpty(k.Key)), "SanitizeStudioData drops null keys safely");
 }
 

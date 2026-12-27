@@ -20,6 +20,7 @@ public sealed class HidTransport : IDisposable
     private Task? _vizTask;
     private volatile bool _vizActive;
     private volatile bool _disposed;
+    private int? _lastHwProfile;
     private UsbEndpointPollingInfo? _cachedUsbPolling;
     private string? _cachedUsbPollingKey;
     private long _cachedUsbPollingAtMs;
@@ -53,6 +54,7 @@ public sealed class HidTransport : IDisposable
     }
 
     public bool VisualizationActive => _vizActive;
+    public int? LastHardwareProfileIndex => _lastHwProfile;
 
     public string GetConnectedLayout()
     {
@@ -332,6 +334,7 @@ public sealed class HidTransport : IDisposable
 
         if (featPath is null)
         {
+            _lastHwProfile = null;
             status.Error = "No supported GMMK 3 HE / PRO HE Wired ANSI (100%, 75%, or 65%) keyboard detected on USB.";
             return status;
         }
@@ -345,6 +348,7 @@ public sealed class HidTransport : IDisposable
             await Task.Delay(150, ct);
             byte[] profResp = GetFeatureNoLock(handle);
             var (prof, layer) = Protocol.ParseProfileIndexResponse(profResp);
+            _lastHwProfile = prof;
             status.HardwareProfileIndex = prof;
             status.HardwareLayerIndex = layer;
 
@@ -452,9 +456,10 @@ public sealed class HidTransport : IDisposable
         }
 
         await _ioGate.WaitAsync(ct);
+        bool resumeViz = false;
         try
         {
-            bool resumeViz = _vizActive;
+            resumeViz = _vizActive;
             if (resumeViz)
             {
                 StopVisualizationReader();
@@ -476,6 +481,10 @@ public sealed class HidTransport : IDisposable
                 ct.ThrowIfCancellationRequested();
                 var (pkt, delayMs, label) = steps[i];
                 SendFeatureNoLock(handle, pkt);
+                if (pkt.Length > 2 && pkt[1] == 0x05)
+                {
+                    _lastHwProfile = pkt[2];
+                }
                 result.PacketsSent++;
                 string line = $"[{i + 1}/{total}] OK {label} (cmd=0x{pkt[1]:X2})";
                 result.Logs.Add(line);
@@ -493,14 +502,26 @@ public sealed class HidTransport : IDisposable
 
             if (resumeViz && !_disposed)
             {
-                SendFeatureNoLock(handle, Protocol.BuildVisualization(true));
-                await Task.Delay(150, CancellationToken.None);
-                _vizActive = true;
-                StartVisualizationReader();
+                if (StartVisualizationReader())
+                {
+                    SendFeatureNoLock(handle, Protocol.BuildVisualization(true));
+                    await Task.Delay(150, CancellationToken.None);
+                    _vizActive = true;
+                }
+                else
+                {
+                    _vizActive = false;
+                    _bus.Publish(new LiveEventDto { Type = "visualization_changed", RawValue = 0 });
+                }
             }
         }
         catch (Exception ex)
         {
+            if (resumeViz || _vizActive)
+            {
+                _vizActive = false;
+                _bus.Publish(new LiveEventDto { Type = "visualization_changed", RawValue = 0 });
+            }
             result.Success = false;
             result.Message = $"{operationName} failed: {ex.Message}";
             result.Logs.Add($"ERROR: {ex.Message}");
@@ -539,15 +560,18 @@ public sealed class HidTransport : IDisposable
             {
                 StopVisualizationReader();
             }
+            else if (!StartVisualizationReader())
+            {
+                _vizActive = false;
+                result.Success = false;
+                result.Message = "Could not open keyboard travel sensor interface (UP=0xFFFF U=0x0001).";
+                return result;
+            }
 
             using var handle = OpenFeatureHandle(featPath);
             SendFeatureNoLock(handle, Protocol.BuildVisualization(enabled));
             await Task.Delay(150, ct);
             _vizActive = enabled;
-            if (enabled)
-            {
-                StartVisualizationReader();
-            }
 
             result.Success = true;
             result.PacketsSent = 1;
@@ -556,6 +580,8 @@ public sealed class HidTransport : IDisposable
         }
         catch (Exception ex)
         {
+            StopVisualizationReader();
+            _vizActive = false;
             result.Success = false;
             result.Message = $"Visualization toggle failed: {ex.Message}";
             _bus.Log(result.Message);
@@ -568,7 +594,7 @@ public sealed class HidTransport : IDisposable
         return result;
     }
 
-    private void StartVisualizationReader()
+    private bool StartVisualizationReader()
     {
         StopVisualizationReader();
         var (inPath, caps, _) = FindInterface(VendorUsagePage, InputUsage);
@@ -576,7 +602,24 @@ public sealed class HidTransport : IDisposable
         {
             _vizActive = false;
             _bus.Log("Input HID endpoint (UP=0xFFFF U=0x0001) not found for live travel.");
-            return;
+            return false;
+        }
+
+        var handle = CreateFile(
+            inPath,
+            GENERIC_READ,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            IntPtr.Zero,
+            OPEN_EXISTING,
+            FILE_FLAG_OVERLAPPED,
+            IntPtr.Zero
+        );
+        if (handle.IsInvalid)
+        {
+            handle.Dispose();
+            _vizActive = false;
+            _bus.Log($"Live travel reader open failed (Win32 error {Marshal.GetLastWin32Error()}).");
+            return false;
         }
 
         int readLen = Math.Max(4, (int)caps.InputReportByteLength);
@@ -586,59 +629,46 @@ public sealed class HidTransport : IDisposable
         {
             try
             {
-                using var handle = CreateFile(
-                    inPath,
-                    GENERIC_READ,
-                    FILE_SHARE_READ | FILE_SHARE_WRITE,
-                    IntPtr.Zero,
-                    OPEN_EXISTING,
-                    FILE_FLAG_OVERLAPPED,
-                    IntPtr.Zero
-                );
-                if (handle.IsInvalid)
+                using (handle)
+                using (var fs = new FileStream(handle, FileAccess.Read, readLen, isAsync: true))
                 {
-                    if (ReferenceEquals(_vizCts, cts)) _vizActive = false;
-                    _bus.Log($"Live travel reader open failed (Win32 error {Marshal.GetLastWin32Error()}).");
-                    return;
-                }
+                    byte[] buf = new byte[readLen];
+                    bool loggedSample = false;
 
-                using var fs = new FileStream(handle, FileAccess.Read, readLen, isAsync: true);
-                byte[] buf = new byte[readLen];
-                bool loggedSample = false;
-
-                while (!cts.Token.IsCancellationRequested)
-                {
-                    int n = await fs.ReadAsync(buf.AsMemory(0, readLen), cts.Token);
-                    if (n <= 0) continue;
-
-                    int start = (buf[0] == 0 && n >= 4 && buf[1] == 5) ? 1 : 0;
-                    if (n >= start + 3 && buf[start] == 5 && buf[start + 1] == 27)
+                    while (!cts.Token.IsCancellationRequested)
                     {
-                        int raw = buf[start + 2];
-                        int clamped = Math.Clamp(raw, 0, 40);
-                        int pct = (int)Math.Round(clamped / 40.0 * 100.0);
-                        double mm = Math.Round(clamped / 10.0, 2);
-                        _bus.Publish(new LiveEventDto
+                        int n = await fs.ReadAsync(buf.AsMemory(0, readLen), cts.Token);
+                        if (n <= 0) continue;
+
+                        int start = (buf[0] == 0 && n >= 4 && buf[1] == 5) ? 1 : 0;
+                        if (n >= start + 3 && buf[start] == 5 && buf[start + 1] == 27)
                         {
-                            Type = "travel",
-                            RawValue = raw,
-                            TravelMm = mm,
-                            Percent = pct
-                        });
-                    }
-                    else if (n >= start + 4 && buf[start] == 5 && buf[start + 1] == 1)
-                    {
-                        _bus.Publish(new LiveEventDto
+                            int raw = buf[start + 2];
+                            int clamped = Math.Clamp(raw, 0, 40);
+                            int pct = (int)Math.Round(clamped / 40.0 * 100.0);
+                            double mm = Math.Round(clamped / 10.0, 2);
+                            _bus.Publish(new LiveEventDto
+                            {
+                                Type = "travel",
+                                RawValue = raw,
+                                TravelMm = mm,
+                                Percent = pct
+                            });
+                        }
+                        else if (n >= start + 4 && buf[start] == 5 && buf[start + 1] == 1)
                         {
-                            Type = "profile_changed",
-                            ProfileIndex = buf[start + 2],
-                            LayerIndex = buf[start + 3]
-                        });
-                    }
-                    else if (!loggedSample)
-                    {
-                        loggedSample = true;
-                        _bus.Log($"Input report sample ({n}B): {Convert.ToHexString(buf, 0, n)}");
+                            _bus.Publish(new LiveEventDto
+                            {
+                                Type = "profile_changed",
+                                ProfileIndex = buf[start + 2],
+                                LayerIndex = buf[start + 3]
+                            });
+                        }
+                        else if (!loggedSample)
+                        {
+                            loggedSample = true;
+                            _bus.Log($"Input report sample ({n}B): {Convert.ToHexString(buf, 0, n)}");
+                        }
                     }
                 }
             }
@@ -650,10 +680,15 @@ public sealed class HidTransport : IDisposable
             }
             catch (Exception ex)
             {
-                if (ReferenceEquals(_vizCts, cts)) _vizActive = false;
+                if (ReferenceEquals(_vizCts, cts))
+                {
+                    _vizActive = false;
+                    _bus.Publish(new LiveEventDto { Type = "visualization_changed", RawValue = 0 });
+                }
                 _bus.Log($"Live travel reader stopped: {ex.Message}");
             }
         }, cts.Token);
+        return true;
     }
 
     private void StopVisualizationReader()

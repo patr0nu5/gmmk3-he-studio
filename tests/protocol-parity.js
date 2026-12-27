@@ -185,6 +185,13 @@ for (let id = 0; id <= 18; id++) {
   assertEq(104, Object.keys(P.PHYSICAL_KEY_MAP_100).length, "100% 104 keys");
   assertEq(80, Object.keys(P.PHYSICAL_KEY_MAP_75).length, "75% 80 keys");
   assertEq(65, Object.keys(P.PHYSICAL_KEY_MAP_65).length, "65% 65 keys");
+
+  const def = P.createDefaultStudioData();
+  assertEq(3, def.profiles.length, "Default JS data has 3 profiles");
+  assertEq(2.0, def.profiles[0].layers[0].actuation.global.pressMm, "Default JS P1 global press is 2.0mm");
+  assertEq(false, def.profiles[0].layers[0].actuation.global.rapidTrigger, "Default JS P1 RT is off");
+  assertEq(0, def.profiles[0].layers[0].actuation.perKey.length, "Default JS P1 has 0 per-key actuation overrides");
+  assertEq(0, def.profiles[0].perKeyLighting.keys.length, "Default JS P1 has 0 painted per-key LEDs");
 }
 
 {
@@ -192,6 +199,7 @@ for (let id = 0; id <= 18; id++) {
   const vm = require("vm");
   const store = new Map();
   const mockListeners = new Set();
+  const sentReports = [];
   const mockFeatDev = {
     vendorId: 0x342D,
     productId: 0xE3DF,
@@ -199,7 +207,7 @@ for (let id = 0; id <= 18; id++) {
     collections: [{ usagePage: 0xFFFF, usage: 0x0002 }],
     open: async function () { this.opened = true; },
     close: async function () { this.opened = false; },
-    sendFeatureReport: async () => {},
+    sendFeatureReport: async (_id, data) => { sentReports.push(new Uint8Array(data.buffer, data.byteOffset, data.byteLength)); },
     receiveFeatureReport: async () => new DataView(new Uint8Array(64).buffer)
   };
   const mockInDev = {
@@ -297,6 +305,21 @@ for (let id = 0; id <= 18; id++) {
     assertEq(true, vizOff.success, "WebHID visualization disable");
     assertEq(false, mockInDev.opened, "WebHID input handle closed after live travel off");
     assertEq(false, mockFeatDev.opened, "WebHID feature handle closed after live travel off");
+
+    await backend.send("POST", "/api/profile/activate", { profileIndex: 0, layerIndex: 0 });
+    sentReports.length = 0;
+    const lightData = P.createDefaultStudioData();
+    lightData.activeProfileIndex = 1;
+    const lightRes1 = await backend.send("POST", "/api/apply/lighting?baseOnly=true", lightData);
+    assertEq(true, lightRes1.success, "WebHID lighting apply to profile 2 succeeds");
+    assertEq(0x05, sentReports[0][0], "WebHID lighting prepends 0x05 when hw profile differs");
+    assertEq(1, sentReports[0][1], "WebHID lighting prepends target profile 1");
+    assertEq(0x07, sentReports[1][0], "WebHID lighting sends 0x07 base LED after profile switch");
+
+    sentReports.length = 0;
+    const lightRes2 = await backend.send("POST", "/api/apply/lighting?baseOnly=true", lightData);
+    assertEq(true, lightRes2.success, "WebHID lighting repeat apply on matching profile succeeds");
+    assertEq(0x07, sentReports[0][0], "WebHID lighting skips redundant 0x05 when profile already active");
 
     await backend.disconnect();
     const afterDisc = await backend.get("/api/status?fw=false&flash=false");

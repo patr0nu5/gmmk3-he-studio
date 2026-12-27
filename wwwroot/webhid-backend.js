@@ -22,6 +22,7 @@
     let featureDev = null;
     let inputDev = null;
     let connectedSpec = null;
+    let lastHwProfile = null;
     let vizActive = false;
     let manualDisconnect = false;
     let ioChain = Promise.resolve();
@@ -148,7 +149,7 @@
       return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
     }
 
-    async function bindPairedDevices() {
+    async function bindPairedDevices(preferredFeat = null) {
       if (!("hid" in navigator)) return false;
       let devs = [];
       try {
@@ -158,18 +159,28 @@
       }
       let foundFeat = null;
       let foundSpec = null;
-      for (const d of devs) {
-        const spec = P.findSupportedSpec(d.vendorId, d.productId);
-        if (!spec) continue;
-        if (hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) {
-          foundFeat = d;
-          foundSpec = spec;
-          break;
+      if (preferredFeat && hasCollection(preferredFeat, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) {
+        const prefSpec = P.findSupportedSpec(preferredFeat.vendorId, preferredFeat.productId);
+        if (prefSpec) {
+          foundFeat = preferredFeat;
+          foundSpec = prefSpec;
+        }
+      }
+      if (!foundFeat) {
+        for (const d of devs) {
+          const spec = P.findSupportedSpec(d.vendorId, d.productId);
+          if (!spec) continue;
+          if (hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) {
+            foundFeat = d;
+            foundSpec = spec;
+            break;
+          }
         }
       }
       if (!foundFeat) {
         featureDev = null;
         connectedSpec = null;
+        lastHwProfile = null;
         detachInput();
         inputDev = null;
         return false;
@@ -208,7 +219,7 @@
       manualDisconnect = false;
       featureDev = dev;
       connectedSpec = spec;
-      await bindPairedDevices();
+      await bindPairedDevices(dev);
       log(`WebHID connected: ${spec.name} (${spec.filter})`);
       return true;
     }
@@ -227,6 +238,7 @@
         featureDev = null;
         inputDev = null;
         connectedSpec = null;
+        lastHwProfile = null;
         vizActive = false;
         log("WebHID disconnected.");
       });
@@ -275,6 +287,7 @@
           await sendFeatureNoLock(P.buildGetProfileIndex());
           await sleep(150);
           const profRes = P.parseProfileIndexResponse(await getFeatureNoLock());
+          lastHwProfile = profRes.profileIndex;
           status.hardwareProfileIndex = profRes.profileIndex;
           status.hardwareLayerIndex = profRes.layerIndex;
 
@@ -354,8 +367,9 @@
       }
 
       return enqueueIo(async () => {
+        let resumeViz = false;
         try {
-          const resumeViz = vizActive;
+          resumeViz = vizActive;
           if (resumeViz) {
             detachInput();
             if (inputDev && inputDev !== featureDev) await closeQuietly(inputDev);
@@ -370,6 +384,7 @@
           for (let i = 0; i < total; i++) {
             const [pkt, delayMs, label] = steps[i];
             await sendFeatureNoLock(pkt);
+            if (pkt.length > 2 && pkt[1] === 0x05) lastHwProfile = pkt[2];
             result.packetsSent++;
             const line = `[${i + 1}/${total}] OK ${label} (cmd=0x${pkt[1].toString(16).toUpperCase().padStart(2, "0")})`;
             result.logs.push(line);
@@ -393,6 +408,10 @@
             vizActive = true;
           }
         } catch (ex) {
+          if (resumeViz || vizActive) {
+            vizActive = false;
+            emit({ type: "visualization_changed", rawValue: 0 });
+          }
           result.success = false;
           result.message = `${operationName} failed: ${ex.message || ex}`;
           result.logs.push(`ERROR: ${ex.message || ex}`);
@@ -731,6 +750,7 @@
           [P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]
         ]);
         if (res.success) {
+          lastHwProfile = p;
           updateData(d => { d.activeProfileIndex = p; d.profiles[p].activeLayerIndex = l; });
         }
         return res;
@@ -771,6 +791,11 @@
         const layout = connectedSpec ? connectedSpec.layout : "100";
         const steps = [];
 
+        if (lastHwProfile !== null && lastHwProfile !== p) {
+          const l = Math.min(2, Math.max(0, prof.activeLayerIndex ?? 0));
+          steps.push([P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]);
+        }
+
         if (doBase) {
           const { mainLed, sideLed } = P.buildBaseLightingReports(prof.baseLighting);
           steps.push([mainLed, P.DEFAULT_DELAY_MS, `Base Lighting (${prof.baseLighting.effect} ${prof.baseLighting.color})`]);
@@ -786,7 +811,9 @@
           }
         }
         const initDelay = doPerKey && !doBase ? P.PER_KEY_INITIAL_DELAY_MS : 0;
-        return executeBatch("Flash Lighting", steps, initDelay);
+        const res = await executeBatch("Flash Lighting", steps, initDelay);
+        if (res.success) lastHwProfile = p;
+        return res;
       }
 
       if (method === "POST" && route === "/api/apply/keybindings") {
@@ -926,6 +953,7 @@
           if (e.device === featureDev) {
             featureDev = null;
             connectedSpec = null;
+            lastHwProfile = null;
             vizActive = false;
           }
           if (e.device === inputDev) inputDev = null;
@@ -934,9 +962,14 @@
         }
       });
       navigator.hid.addEventListener("connect", async () => {
-        if (!featureDev && !manualDisconnect && await bindPairedDevices()) {
-          log(`WebHID reconnected: ${connectedSpec.name}`);
-          emit({ type: "device_changed" });
+        if (!manualDisconnect && (!featureDev || !inputDev)) {
+          const hadFeat = Boolean(featureDev);
+          if (await bindPairedDevices(featureDev)) {
+            if (!hadFeat && connectedSpec) {
+              log(`WebHID reconnected: ${connectedSpec.name}`);
+              emit({ type: "device_changed" });
+            }
+          }
         }
       });
     }
