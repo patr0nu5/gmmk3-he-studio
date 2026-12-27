@@ -145,6 +145,7 @@
     active: false,
     down: new Set(),
     tested: new Set(),
+    counts: new Map(),
     chatter: new Map(),
     lastUpTs: new Map(),
     totalPresses: 0,
@@ -154,12 +155,23 @@
 
   const cal = {
     stage: "idle",
-    counts: new Map(),
-    down: new Set(),
-    totalPresses: 0,
-    restTimerId: 0,
-    noInputTimerId: 0,
-    receivedKeyEvent: false
+    marked: new Set(),
+    isDraggingMark: false,
+    restTimerId: 0
+  };
+
+  const KNOB_PRESETS = {
+    volume: { label: "Volume", cw: ["MediaVolumeUp", "", ""], ccw: ["MediaVolumeDown", "", ""] },
+    led: { label: "LED Brightness", cw: ["LedBrightnessUp", "", ""], ccw: ["LedBrightnessDown", "", ""] },
+    scrollV: { label: "Scroll Vertical", cw: ["MouseScrollDown", "", ""], ccw: ["MouseScrollUp", "", ""] },
+    scrollH: { label: "Scroll Horizontal", cw: ["MouseScrollRight", "", ""], ccw: ["MouseScrollLeft", "", ""] },
+    zoom: { label: "Zoom", cw: ["Equal", "ControlLeft", ""], ccw: ["Minus", "ControlLeft", ""] },
+    video: { label: "Video Scrub", cw: ["ArrowRight", "ControlLeft", ""], ccw: ["ArrowLeft", "ControlLeft", ""] },
+    apps: { label: "Switch Apps", cw: ["Escape", "AltLeft", ""], ccw: ["Escape", "AltLeft", "ShiftLeft"] },
+    screen: { label: "Display Brightness", cw: ["ScreenBrightnessUp", "", ""], ccw: ["ScreenBrightnessDown", "", ""] },
+    profile: { label: "Profile Cycle", cw: ["ProfileCycleUp", "", ""], ccw: ["ProfileCycleDown", "", ""] },
+    layer: { label: "Layer Cycle", cw: ["LayerCycleUp", "", ""], ccw: ["LayerCycleDown", "", ""] },
+    off: { label: "Disabled", cw: ["None", "", ""], ccw: ["None", "", ""] }
   };
 
   const SHORT_KEY_TAGS = {
@@ -179,6 +191,10 @@
     MouseBack: "M4",
     MouseScrollUp: "SCR+",
     MouseScrollDown: "SCR-",
+    MouseScrollLeft: "SCRL",
+    MouseScrollRight: "SCRR",
+    ScreenBrightnessUp: "BRI+",
+    ScreenBrightnessDown: "BRI-",
     ProfileCycleUp: "P+",
     ProfileCycleDown: "P-",
     LayerCycleUp: "L+",
@@ -803,6 +819,7 @@
   function resetKeyTest() {
     keyTest.down.clear();
     keyTest.tested.clear();
+    keyTest.counts.clear();
     keyTest.chatter.clear();
     keyTest.lastUpTs.clear();
     keyTest.totalPresses = 0;
@@ -813,15 +830,36 @@
   }
 
   function renderKeyTestStats() {
-    const totalKeys = curBoard().keys.filter(k => !k.decor).length;
+    const boardKeys = curBoard().keys.filter(k => !k.decor);
+    const totalKeys = boardKeys.length;
     const testedEl = $("#ktTested");
     if (!testedEl) return;
-    testedEl.textContent = `${keyTest.tested.size} / ${totalKeys}`;
+    let testedCount = 0;
+    const missing = [];
+    for (const k of boardKeys) {
+      if (keyTest.tested.has(k.id)) testedCount++;
+      else missing.push(k.label);
+    }
+    testedEl.textContent = `${testedCount} / ${totalKeys}`;
     $("#ktPresses").textContent = String(keyTest.totalPresses);
     $("#ktLastKey").textContent = keyTest.lastKey;
     const chatterCount = keyTest.chatter.size;
     $("#ktChatter").textContent = String(chatterCount);
     $("#ktChatterBox").classList.toggle("danger", chatterCount > 0);
+
+    const remEl = $("#ktRemaining");
+    if (remEl) {
+      if (testedCount > 0 && missing.length > 0 && missing.length <= 14) {
+        remEl.hidden = false;
+        remEl.textContent = `Missing (${missing.length}): ${missing.join(", ")}`;
+      } else if (totalKeys > 0 && missing.length === 0) {
+        remEl.hidden = false;
+        remEl.textContent = `All ${totalKeys} keys verified!`;
+      } else {
+        remEl.hidden = true;
+      }
+    }
+
     const alertEl = $("#ktAlert");
     alertEl.hidden = !keyTest.lastChatterMsg;
     alertEl.textContent = keyTest.lastChatterMsg;
@@ -830,9 +868,34 @@
   function updateKeyTestVisual(code) {
     const el = $(`.keycap[data-key="${code}"]`);
     if (!el) return;
-    el.classList.toggle("kt-down", keyTest.down.has(code));
-    el.classList.toggle("kt-tested", keyTest.tested.has(code));
-    el.classList.toggle("kt-chatter", keyTest.chatter.has(code));
+    const cnt = keyTest.counts.get(code) || 0;
+    const isDown = keyTest.down.has(code);
+    const hasChatter = keyTest.chatter.has(code);
+    el.classList.toggle("cal-down", isDown);
+    el.classList.toggle("cal-pending", keyTest.active && cnt === 0 && !isDown && !hasChatter);
+    el.classList.toggle("cal-hit-1", !hasChatter && cnt === 1);
+    el.classList.toggle("cal-hit-2", !hasChatter && cnt === 2);
+    el.classList.toggle("cal-hit-3", !hasChatter && cnt >= 3);
+    el.classList.toggle("kt-chatter", hasChatter);
+    const valEl = el.querySelector(".key-val");
+    if (valEl) {
+      if (hasChatter) {
+        valEl.innerHTML = `<span style="color:#fca5a5;font-size:8.5px">${keyTest.chatter.get(code).toFixed(0)}ms</span>`;
+      } else if (cnt > 0) {
+        valEl.innerHTML = `<span class="mono" style="font-size:8.5px">${cnt}x</span>`;
+      } else {
+        valEl.innerHTML = "";
+      }
+    }
+    const keyMeta = curBoard().keys.find(k => k.id === code);
+    const lbl = keyMeta ? keyMeta.label : code;
+    if (hasChatter) {
+      el.title = `${lbl}: chatter detected (${keyTest.chatter.get(code).toFixed(1)} ms)`;
+    } else if (cnt > 0) {
+      el.title = `${lbl}: pressed ${cnt}x`;
+    } else {
+      el.title = lbl;
+    }
   }
 
   function clearCalTimers() {
@@ -840,16 +903,10 @@
       clearInterval(cal.restTimerId);
       cal.restTimerId = 0;
     }
-    if (cal.noInputTimerId) {
-      clearTimeout(cal.noInputTimerId);
-      cal.noInputTimerId = 0;
-    }
   }
 
   function resetCalHeatmap() {
-    cal.counts.clear();
-    cal.down.clear();
-    cal.totalPresses = 0;
+    cal.marked.clear();
     renderCalibrationStats();
     if (state.activeTab === "performance") renderKeyboard();
   }
@@ -857,20 +914,16 @@
   function updateCalVisual(code) {
     const el = $(`.keycap[data-key="${code}"]`);
     if (!el) return;
-    const cnt = cal.counts.get(code) || 0;
-    const isDown = cal.down.has(code);
-    el.classList.toggle("cal-down", isDown);
-    el.classList.toggle("cal-pending", cnt === 0 && !isDown);
-    el.classList.toggle("cal-hit-1", cnt === 1);
-    el.classList.toggle("cal-hit-2", cnt === 2);
-    el.classList.toggle("cal-hit-3", cnt >= 3);
+    const marked = cal.marked.has(code);
+    el.classList.toggle("cal-pending", !marked);
+    el.classList.toggle("cal-hit-1", marked);
     const valEl = el.querySelector(".key-val");
     if (valEl) {
-      valEl.innerHTML = cnt > 0 ? `<span class="mono" style="font-size:8.5px">${cnt}x</span>` : "";
+      valEl.innerHTML = marked ? `<span class="mono" style="font-size:8.5px">OK</span>` : "";
     }
     const keyMeta = curBoard().keys.find(k => k.id === code);
     const lbl = keyMeta ? keyMeta.label : code;
-    el.title = cnt > 0 ? `${lbl}: pressed ${cnt}x (Ctrl+click to clear)` : `${lbl}: unpressed (press key or click to mark)`;
+    el.title = marked ? `${lbl}: marked (Ctrl+click to clear)` : `${lbl}: click or drag to mark row progress`;
   }
 
   function renderCalibrationStats() {
@@ -878,27 +931,13 @@
     if (!cntEl) return;
     const boardKeys = curBoard().keys.filter(k => !k.decor);
     const total = boardKeys.length;
-    let pressed = 0;
-    const missing = [];
+    let marked = 0;
     for (const k of boardKeys) {
-      if ((cal.counts.get(k.id) || 0) > 0) pressed++;
-      else missing.push(k.label);
+      if (cal.marked.has(k.id)) marked++;
     }
-    const pct = total > 0 ? Math.round((pressed / total) * 100) : 0;
+    const pct = total > 0 ? Math.round((marked / total) * 100) : 0;
     $("#calScanFill").style.width = `${pct}%`;
-    cntEl.textContent = `${pressed} / ${total} keys`;
-    $("#calScanPresses").textContent = `${cal.totalPresses} presses`;
-
-    const remEl = $("#calRemaining");
-    if (pressed > 0 && missing.length > 0 && missing.length <= 14) {
-      remEl.hidden = false;
-      remEl.textContent = `Missing (${missing.length}): ${missing.join(", ")}`;
-    } else if (total > 0 && missing.length === 0) {
-      remEl.hidden = false;
-      remEl.textContent = `All ${total} keys recorded! Click Finish & Save to Flash.`;
-    } else {
-      remEl.hidden = true;
-    }
+    cntEl.textContent = `Marked: ${marked} / ${total}`;
   }
 
   function renderCalibrationPanel() {
@@ -944,16 +983,8 @@
       if (tgl) tgl.checked = false;
     }
     cal.stage = "scan";
-    cal.counts.clear();
-    cal.down.clear();
-    cal.totalPresses = 0;
-    cal.receivedKeyEvent = false;
-    $("#calNoInputHint").hidden = true;
-    cal.noInputTimerId = setTimeout(() => {
-      if (cal.stage === "scan" && !cal.receivedKeyEvent) {
-        $("#calNoInputHint").hidden = false;
-      }
-    }, 6000);
+    cal.marked.clear();
+    cal.isDraggingMark = false;
     renderCalibrationPanel();
     renderToolbarAndQuickBar();
     renderKeyboard();
@@ -971,9 +1002,7 @@
       $("#toggleKeyTest").checked = false;
     }
     cal.stage = "rest";
-    cal.counts.clear();
-    cal.down.clear();
-    cal.totalPresses = 0;
+    cal.marked.clear();
     renderCalibrationPanel();
     renderToolbarAndQuickBar();
     renderKeyboard();
@@ -1001,7 +1030,7 @@
       const res3 = await api.send("POST", "/api/calibration/3");
       if (!res3.success) throw new Error(res3.message || "Failed to enter full-press scan.");
       enterCalScanMode();
-      toast("Scan active! Press every key all the way down.", "ok");
+      toast("Scan active! Press every key all the way down, then click Finish & Save.", "ok");
     } catch (err) {
       clearCalTimers();
       cal.stage = "idle";
@@ -1016,7 +1045,7 @@
 
   async function finishGuidedCalibration(isAbort = false) {
     clearCalTimers();
-    cal.down.clear();
+    cal.isDraggingMark = false;
     setBusy(true, isAbort ? "Exiting calibration scan..." : "Saving calibration to flash...");
     try {
       const res = await api.send("POST", "/api/calibration/4");
@@ -1119,7 +1148,7 @@
     for (const k of [...state.selectedKeys]) {
       if (!validIds.has(k)) state.selectedKeys.delete(k);
     }
-    if (state.kbSelectedKey && !validIds.has(state.kbSelectedKey)) state.kbSelectedKey = null;
+    if (state.kbSelectedKey && state.kbSelectedKey !== "RotaryEncoder" && !validIds.has(state.kbSelectedKey)) state.kbSelectedKey = null;
     $$("[data-layout]").forEach(b => b.classList.toggle("active", b.dataset.layout === state.layoutId));
     initKeyboardGrid();
     renderAll();
@@ -1240,7 +1269,7 @@
     if (!s.connected && cal.stage !== "idle") {
       clearCalTimers();
       cal.stage = "idle";
-      cal.down.clear();
+      cal.isDraggingMark = false;
       if (state.activeTab === "performance") {
         renderToolbarAndQuickBar();
         renderKeyboard();
@@ -1316,6 +1345,16 @@
           }
         });
         fx.badge = { id: k.id, el, bar: el.querySelector("#badgeLedBar"), cx, cy, nx, ny, col, row, seed: keySeed(k.id) };
+      } else if (k.decor === "knob") {
+        el.textContent = k.label;
+        el.title = "Rotary Knob (click on Keybindings tab to rebind rotation)";
+        el.addEventListener("mousedown", (e) => {
+          if (state.activeTab !== "keybindings" || e.button !== 0) return;
+          e.preventDefault();
+          state.kbSelectedKey = "RotaryEncoder";
+          renderKeyboard();
+          renderKeybindingsPanel();
+        });
       } else if (k.decor) {
         el.textContent = k.label;
       } else {
@@ -1333,6 +1372,10 @@
         el.addEventListener("mouseenter", () => {
           if (state.isDraggingPaint && state.activeTab === "lighting") {
             applyBrushToKey(k.id);
+          } else if (cal.isDraggingMark && state.activeTab === "performance" && cal.stage === "scan") {
+            cal.marked.add(k.id);
+            updateCalVisual(k.id);
+            renderCalibrationStats();
           }
         });
         const item = { id: k.id, el, cx, cy, nx, ny, col, row, seed: keySeed(k.id) };
@@ -1371,15 +1414,11 @@
       renderKeyboard();
       renderKeybindingsPanel();
     } else if (state.activeTab === "performance" && cal.stage === "scan") {
-      const prev = cal.counts.get(keyId) || 0;
       if (e.ctrlKey) {
-        if (prev > 0) {
-          cal.counts.delete(keyId);
-          cal.totalPresses = Math.max(0, cal.totalPresses - prev);
-        }
+        cal.marked.delete(keyId);
       } else {
-        cal.counts.set(keyId, prev + 1);
-        cal.totalPresses++;
+        cal.isDraggingMark = true;
+        cal.marked.add(keyId);
       }
       updateCalVisual(keyId);
       renderCalibrationStats();
@@ -1463,6 +1502,27 @@
         }
         continue;
       }
+      if (k.decor === "knob") {
+        const isKbTab = state.activeTab === "keybindings";
+        const cw = kb.remaps.find(x => x.sourceKey === "EncoderUp");
+        const ccw = kb.remaps.find(x => x.sourceKey === "EncoderDown");
+        const clk = state.layoutId !== "100" ? kb.remaps.find(x => x.sourceKey === "EncoderClick") : null;
+        const hasKnobBind = Boolean(cw || ccw || clk);
+        el.classList.toggle("interactive", isKbTab);
+        el.classList.toggle("selected", isKbTab && state.kbSelectedKey === "RotaryEncoder");
+        el.classList.toggle("kb-bound", isKbTab && hasKnobBind);
+        if (isKbTab) {
+          const parts = [
+            `CW: ${cw ? shortKeyTag(cw.targetKey) : "VOL+"}`,
+            `CCW: ${ccw ? shortKeyTag(ccw.targetKey) : "VOL-"}`
+          ];
+          if (state.layoutId !== "100") parts.push(`Click: ${clk ? shortKeyTag(clk.targetKey) : "MUTE"}`);
+          el.title = `Rotary Knob (${parts.join(" | ")}) - click to rebind`;
+        } else {
+          el.title = "Rotary Knob (rebind on Keybindings tab)";
+        }
+        continue;
+      }
       if (k.decor) continue;
 
       el.className = "keycap";
@@ -1522,25 +1582,30 @@
         }
       } else if (state.activeTab === "performance") {
         if (cal.stage === "scan") {
-          const cnt = cal.counts.get(k.id) || 0;
-          const isDown = cal.down.has(k.id);
-          if (isDown) el.classList.add("cal-down");
-          else if (cnt === 0) el.classList.add("cal-pending");
-          else if (cnt === 1) el.classList.add("cal-hit-1");
-          else if (cnt === 2) el.classList.add("cal-hit-2");
-          else el.classList.add("cal-hit-3");
-          el.title = cnt > 0 ? `${k.label}: pressed ${cnt}x (Ctrl+click to clear)` : `${k.label}: unpressed (press key or click to mark)`;
-          if (cnt > 0) {
-            valEl.innerHTML = `<span class="mono" style="font-size:8.5px">${cnt}x</span>`;
+          const marked = cal.marked.has(k.id);
+          el.classList.add(marked ? "cal-hit-1" : "cal-pending");
+          el.title = marked ? `${k.label}: marked (Ctrl+click to clear)` : `${k.label}: click or drag to mark row progress`;
+          if (marked) {
+            valEl.innerHTML = `<span class="mono" style="font-size:8.5px">OK</span>`;
           }
         } else {
-          if (keyTest.tested.has(k.id)) el.classList.add("kt-tested");
-          if (keyTest.down.has(k.id)) el.classList.add("kt-down");
-          if (keyTest.chatter.has(k.id)) {
-            el.classList.add("kt-chatter");
+          const cnt = keyTest.counts.get(k.id) || 0;
+          const isDown = keyTest.down.has(k.id);
+          const hasChatter = keyTest.chatter.has(k.id);
+          if (isDown) el.classList.add("cal-down");
+          else if (hasChatter) el.classList.add("kt-chatter");
+          else if (cnt === 1) el.classList.add("cal-hit-1");
+          else if (cnt === 2) el.classList.add("cal-hit-2");
+          else if (cnt >= 3) el.classList.add("cal-hit-3");
+          else if (keyTest.active) el.classList.add("cal-pending");
+
+          if (hasChatter) {
             const ms = keyTest.chatter.get(k.id);
             el.title = `${k.label}: chatter detected (${ms.toFixed(1)} ms)`;
             valEl.innerHTML = `<span style="color:#fca5a5;font-size:8.5px">${ms.toFixed(0)}ms</span>`;
+          } else if (cnt > 0) {
+            el.title = `${k.label}: pressed ${cnt}x`;
+            valEl.innerHTML = `<span class="mono" style="font-size:8.5px">${cnt}x</span>`;
           }
         }
       }
@@ -1637,15 +1702,16 @@
       badgeBtn.onclick = () => { pushHistory(); applyBrushToKey("Badge"); saveLocalOnly().catch(() => {}); };
       quick.appendChild(badgeBtn);
     } else if (state.activeTab === "keybindings") {
-      left.innerHTML = `<span class="muted">Click any key to edit its binding</span>`;
+      left.innerHTML = `<span class="muted">Click any key or the Knob to edit its binding</span>`;
       attachHistoryButtons();
     } else if (cal.stage === "scan") {
-      left.innerHTML = `<span class="muted">Calibration Scan Active - press every key all the way down</span>`;
-      right.innerHTML = `<div class="legend-row"><span><i class="legend-dot" style="background:#3a4660"></i>Unpressed</span><span><i class="legend-dot" style="background:#10b981"></i>1x</span><span><i class="legend-dot" style="background:#06b6d4"></i>2x</span><span><i class="legend-dot" style="background:#f59e0b"></i>3x+</span><span><i class="legend-dot" style="background:#38bdf8"></i>Held</span></div>`;
+      left.innerHTML = `<span class="muted">Calibration Scan Active (USB typing muted) - press every key down on your keyboard</span>`;
+      right.innerHTML = `<div class="legend-row"><span><i class="legend-dot" style="background:#3a4660"></i>Unmarked</span><span><i class="legend-dot" style="background:#10b981"></i>Marked</span></div>`;
+    } else if (keyTest.active) {
+      left.innerHTML = `<span class="muted">Key Heatmap Active - press keys to verify matrix and catch chatter</span>`;
+      right.innerHTML = `<div class="legend-row"><span><i class="legend-dot" style="background:#3a4660"></i>Unpressed</span><span><i class="legend-dot" style="background:#10b981"></i>1x</span><span><i class="legend-dot" style="background:#06b6d4"></i>2x</span><span><i class="legend-dot" style="background:#f59e0b"></i>3x+</span><span><i class="legend-dot" style="background:#38bdf8"></i>Held</span><span><i class="legend-dot" style="background:#ef4444"></i>Chatter</span></div>`;
     } else {
-      left.innerHTML = keyTest.active
-        ? `<span class="muted">Key Tester active - press keys to verify matrix (green = OK, red = chatter)</span>`
-        : `<span class="muted">Hardware diagnostics, calibration, key tester, and polling</span>`;
+      left.innerHTML = `<span class="muted">Hardware diagnostics, calibration, key heatmap, and polling</span>`;
     }
   }
 
@@ -1807,15 +1873,37 @@
     $$(".mod-select").forEach(s => s.innerHTML = modHtml);
   }
 
+  function syncTargetModPair(targetSel, mod1Sel, mod2Sel) {
+    const tgt = $(targetSel).value;
+    const noMods = LAYOUTS.nonModifiableOutputKeys && LAYOUTS.nonModifiableOutputKeys.has(tgt);
+    $(mod1Sel).disabled = noMods;
+    $(mod2Sel).disabled = noMods;
+    if (noMods) {
+      $(mod1Sel).value = "";
+      $(mod2Sel).value = "";
+    }
+  }
+
   function renderKeybindingsPanel() {
     const kb = curLayer().keybindings;
     const keyId = state.kbSelectedKey;
-    $("#kbKeyBadge").textContent = keyId || "None";
+    const isKnob = keyId === "RotaryEncoder";
+    $("#kbKeyBadge").textContent = isKnob ? "Rotary Knob" : (keyId || "None");
     $("#kbHint").hidden = !!keyId;
-    $("#kbEditor").hidden = !keyId;
+    $("#kbEditor").hidden = !keyId || isKnob;
+    $("#kbKnobEditor").hidden = !isKnob;
 
+    const rotLabels = { EncoderUp: "Knob CW", EncoderDown: "Knob CCW", EncoderClick: "Knob Click" };
     const items = [];
-    kb.remaps.forEach(x => items.push({ key: x.sourceKey, text: `${x.sourceKey} -> ${x.targetKey}${x.modifier1 ? ` (+${x.modifier1})` : ""}`, tag: "MAP" }));
+    kb.remaps.forEach(x => {
+      const isRot = Object.prototype.hasOwnProperty.call(rotLabels, x.sourceKey);
+      const mods = [x.modifier1, x.modifier2].filter(Boolean).join("+");
+      items.push({
+        key: isRot ? "RotaryEncoder" : x.sourceKey,
+        text: `${isRot ? rotLabels[x.sourceKey] : x.sourceKey} -> ${x.targetKey}${mods ? ` (+${mods})` : ""}`,
+        tag: isRot ? "KNOB" : "MAP"
+      });
+    });
     kb.modTaps.forEach(x => items.push({ key: x.triggerKey, text: `${x.triggerKey}: Tap ${x.tapKey} / Hold ${x.holdKey}`, tag: "MT" }));
     kb.toggles.forEach(x => items.push({ key: x.triggerKey, text: `${x.triggerKey}: Toggle ${x.toggleKey}`, tag: "TGL" }));
     kb.dks.forEach(x => items.push({ key: x.triggerKey, text: `${x.triggerKey}: DKS @ ${x.stageOneMm}mm`, tag: "DKS" }));
@@ -1834,6 +1922,30 @@
     }
 
     if (!keyId) return;
+
+    if (isKnob) {
+      const cw = kb.remaps.find(x => x.sourceKey === "EncoderUp");
+      const ccw = kb.remaps.find(x => x.sourceKey === "EncoderDown");
+      const clk = kb.remaps.find(x => x.sourceKey === "EncoderClick");
+      $("#knobCwTarget").value = cw?.targetKey || "MediaVolumeUp";
+      $("#knobCwMod1").value = cw?.modifier1 || "";
+      $("#knobCwMod2").value = cw?.modifier2 || "";
+      $("#knobCcTarget").value = ccw?.targetKey || "MediaVolumeDown";
+      $("#knobCcMod1").value = ccw?.modifier1 || "";
+      $("#knobCcMod2").value = ccw?.modifier2 || "";
+      const hasClick = state.layoutId !== "100";
+      $("#knobClickWrap").hidden = !hasClick;
+      $("#knobClickNote").hidden = hasClick;
+      if (hasClick) {
+        $("#knobClickTarget").value = clk?.targetKey || "MediaMute";
+        $("#knobClickMod1").value = clk?.modifier1 || "";
+        $("#knobClickMod2").value = clk?.modifier2 || "";
+        syncTargetModPair("#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
+      }
+      syncTargetModPair("#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
+      syncTargetModPair("#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
+      return;
+    }
 
     const remap = kb.remaps.find(x => x.sourceKey === keyId);
     const mt = kb.modTaps.find(x => x.triggerKey === keyId);
@@ -2220,6 +2332,7 @@
 
     window.addEventListener("mouseup", () => {
       endGestureHistory();
+      cal.isDraggingMark = false;
       if (state.isDraggingPaint) {
         state.isDraggingPaint = false;
         saveLocalOnly().catch(() => {});
@@ -2238,11 +2351,6 @@
     });
 
     window.addEventListener("blur", () => {
-      if (cal.stage === "scan" && cal.down.size > 0) {
-        const held = [...cal.down];
-        cal.down.clear();
-        if (state.activeTab === "performance") held.forEach(updateCalVisual);
-      }
       if (keyTest.active && keyTest.down.size > 0) {
         const held = [...keyTest.down];
         keyTest.down.clear();
@@ -2251,14 +2359,6 @@
     });
 
     window.addEventListener("keyup", (e) => {
-      if (cal.stage === "scan" && state.activeTab === "performance") {
-        cal.down.delete(e.code);
-        if (fx.keyMap.has(e.code)) {
-          e.preventDefault();
-          updateCalVisual(e.code);
-        }
-        return;
-      }
       if (!keyTest.active || state.activeTab !== "performance") return;
       keyTest.down.delete(e.code);
       if (fx.keyMap.has(e.code)) {
@@ -2275,28 +2375,16 @@
       }
       if (cal.stage === "scan" && state.activeTab === "performance") {
         if (e.code === "F12" && (e.ctrlKey || e.shiftKey)) return;
-        if (fx.keyMap.has(e.code) || e.code === "Enter" || e.code === "Space" || e.code === "NumpadEnter") {
+        if (fx.keyMap.has(e.code) || e.code === "F5" || e.code === "Enter" || e.code === "Space" || e.code === "NumpadEnter") {
           e.preventDefault();
-        }
-        if (e.repeat) return;
-        cal.receivedKeyEvent = true;
-        if (cal.noInputTimerId) {
-          clearTimeout(cal.noInputTimerId);
-          cal.noInputTimerId = 0;
-        }
-        $("#calNoInputHint").hidden = true;
-        cal.down.add(e.code);
-        if (fx.keyMap.has(e.code)) {
-          cal.counts.set(e.code, (cal.counts.get(e.code) || 0) + 1);
-          cal.totalPresses++;
-          updateCalVisual(e.code);
-          renderCalibrationStats();
         }
         return;
       }
       if (keyTest.active && state.activeTab === "performance") {
-        if (e.code === "F5" || e.code === "F12") return;
-        if (fx.keyMap.has(e.code)) e.preventDefault();
+        if (e.code === "F12" && (e.ctrlKey || e.shiftKey)) return;
+        if (fx.keyMap.has(e.code) || e.code === "F5" || e.code === "Enter" || e.code === "Space" || e.code === "NumpadEnter") {
+          e.preventDefault();
+        }
         if (e.repeat) return;
         const now = performance.now();
         const prevUp = keyTest.lastUpTs.get(e.code);
@@ -2309,7 +2397,10 @@
           }
         }
         keyTest.down.add(e.code);
-        if (fx.keyMap.has(e.code)) keyTest.tested.add(e.code);
+        if (fx.keyMap.has(e.code)) {
+          keyTest.tested.add(e.code);
+          keyTest.counts.set(e.code, (keyTest.counts.get(e.code) || 0) + 1);
+        }
         keyTest.totalPresses++;
         keyTest.lastKey = e.code;
         updateKeyTestVisual(e.code);
@@ -2680,7 +2771,7 @@
     };
 
     $("#btnResetKeyHw").onclick = async () => {
-      if (!state.kbSelectedKey) return;
+      if (!state.kbSelectedKey || state.kbSelectedKey === "RotaryEncoder") return;
       setBusy(true, `Resetting ${state.kbSelectedKey}...`);
       try {
         const res = await api.send("POST", "/api/keybindings/clear", {
@@ -2691,6 +2782,79 @@
         if (res.success) {
           state.pendingClearedKeys.delete(`${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:${state.kbSelectedKey}`);
         }
+        toast(res.message, res.success ? "ok" : "err");
+        state.data = await api.get("/api/profiles");
+        renderAll();
+      } catch (e) { toast(e.message, "err"); }
+      finally { setBusy(false); }
+    };
+
+    $("#knobCwTarget").onchange = () => syncTargetModPair("#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
+    $("#knobCcTarget").onchange = () => syncTargetModPair("#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
+    $("#knobClickTarget").onchange = () => syncTargetModPair("#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
+
+    $$("[data-knob-preset]").forEach(btn => {
+      btn.onclick = () => {
+        const p = KNOB_PRESETS[btn.dataset.knobPreset];
+        if (!p) return;
+        $("#knobCwTarget").value = p.cw[0];
+        $("#knobCwMod1").value = p.cw[1];
+        $("#knobCwMod2").value = p.cw[2];
+        $("#knobCcTarget").value = p.ccw[0];
+        $("#knobCcMod1").value = p.ccw[1];
+        $("#knobCcMod2").value = p.ccw[2];
+        syncTargetModPair("#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
+        syncTargetModPair("#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
+        toast(`Selected ${p.label} knob preset. Click Update Knob to apply.`);
+      };
+    });
+
+    $("#btnSaveKnobLocal").onclick = () => {
+      const kb = curLayer().keybindings;
+      const cwTgt = $("#knobCwTarget").value;
+      const ccTgt = $("#knobCcTarget").value;
+      if (!cwTgt || !ccTgt) {
+        toast("Pick output actions for both Rotate Right and Rotate Left.", "err");
+        return;
+      }
+      pushHistory();
+      kb.remaps = kb.remaps.filter(x => x.sourceKey !== "EncoderUp" && x.sourceKey !== "EncoderDown" && (state.layoutId === "100" || x.sourceKey !== "EncoderClick"));
+      const addKnobBind = (src, tgtSel, m1Sel, m2Sel) => {
+        const tgt = $(tgtSel).value;
+        if (!tgt) return;
+        const noMods = LAYOUTS.nonModifiableOutputKeys && LAYOUTS.nonModifiableOutputKeys.has(tgt);
+        kb.remaps.push({
+          sourceKey: src,
+          targetKey: tgt,
+          modifier1: noMods ? null : ($(m1Sel).value || null),
+          modifier2: noMods ? null : ($(m2Sel).value || null)
+        });
+      };
+      addKnobBind("EncoderUp", "#knobCwTarget", "#knobCwMod1", "#knobCwMod2");
+      addKnobBind("EncoderDown", "#knobCcTarget", "#knobCcMod1", "#knobCcMod2");
+      if (state.layoutId !== "100") {
+        addKnobBind("EncoderClick", "#knobClickTarget", "#knobClickMod1", "#knobClickMod2");
+      }
+      const prefix = `${state.data.activeProfileIndex}:${curProfile().activeLayerIndex}:`;
+      state.pendingClearedKeys.delete(`${prefix}RotaryEncoder`);
+      state.pendingClearedKeys.delete(`${prefix}EncoderUp`);
+      state.pendingClearedKeys.delete(`${prefix}EncoderDown`);
+      state.pendingClearedKeys.delete(`${prefix}EncoderClick`);
+      markDirty("keybindings", true);
+      saveLocalOnly().catch(() => {});
+      renderKeyboard();
+      renderKeybindingsPanel();
+      toast("Updated Knob bindings. Click Save Keybindings to flash.");
+    };
+
+    $("#btnResetKnobHw").onclick = async () => {
+      setBusy(true, "Restoring Knob defaults (Volume)...");
+      try {
+        const res = await api.send("POST", "/api/keybindings/clear", {
+          profileIndex: state.data.activeProfileIndex,
+          layerIndex: curProfile().activeLayerIndex,
+          key: "RotaryEncoder"
+        });
         toast(res.message, res.success ? "ok" : "err");
         state.data = await api.get("/api/profiles");
         renderAll();
@@ -2750,6 +2914,20 @@
       renderToolbarAndQuickBar();
       renderKeyboard();
     };
+    $("#btnCalVerifyHeatmap").onclick = () => {
+      cal.stage = "idle";
+      renderCalibrationPanel();
+      resetKeyTest();
+      keyTest.active = true;
+      $("#toggleKeyTest").checked = true;
+      if (document.activeElement && document.activeElement.tagName === "BUTTON") {
+        document.activeElement.blur();
+      }
+      renderToolbarAndQuickBar();
+      renderKeyboard();
+      renderKeyTestStats();
+      toast("Heatmap Tester active! Press every key to verify switches.", "ok");
+    };
     $("#btnCalVerifyTravel").onclick = () => {
       cal.stage = "idle";
       renderCalibrationPanel();
@@ -2772,7 +2950,7 @@
         toast(res.message, res.success ? "ok" : "err");
         if (res.success && stage === 1) {
           clearCalTimers();
-          cal.down.clear();
+          cal.isDraggingMark = false;
           cal.stage = "idle";
           renderCalibrationPanel();
           renderToolbarAndQuickBar();
@@ -2781,7 +2959,7 @@
           enterCalScanMode();
         } else if (res.success && stage === 4) {
           clearCalTimers();
-          cal.down.clear();
+          cal.isDraggingMark = false;
           cal.stage = "done";
           renderCalibrationPanel();
           renderToolbarAndQuickBar();

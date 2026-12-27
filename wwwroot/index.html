@@ -17,7 +17,7 @@
   <meta name="twitter:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=1.3.1" />
+  <link rel="stylesheet" href="styles.css?v=1.3.2" />
 </head>
 <body>
   <header class="topbar">
@@ -306,7 +306,7 @@
             <h2>Keybinding</h2>
             <span class="mono badge-pill" id="kbKeyBadge">None</span>
           </div>
-          <p class="hint" id="kbHint">Click any key on the board to assign a Remap, Mod-Tap, Toggle, or 4-Point DKS action.</p>
+          <p class="hint" id="kbHint">Click any key or the Knob on the board to assign a Remap, Mod-Tap, Toggle, DKS, or rotary action.</p>
 
           <div id="kbEditor" hidden>
             <div class="field">
@@ -376,6 +376,55 @@
               <button class="btn btn-danger-ghost btn-sm" id="btnResetKeyHw">Reset on Board</button>
             </div>
           </div>
+
+          <div id="kbKnobEditor" class="sub-fields" hidden>
+            <div class="knob-preset-grid" id="knobPresets" title="1-click rotary presets">
+              <button class="preset-chip" data-knob-preset="volume">Volume</button>
+              <button class="preset-chip" data-knob-preset="led">LED</button>
+              <button class="preset-chip" data-knob-preset="scrollV">Scroll V</button>
+              <button class="preset-chip" data-knob-preset="scrollH">Scroll H</button>
+              <button class="preset-chip" data-knob-preset="zoom">Zoom</button>
+              <button class="preset-chip" data-knob-preset="video">Video</button>
+              <button class="preset-chip" data-knob-preset="apps">Apps</button>
+              <button class="preset-chip" data-knob-preset="screen">Screen</button>
+              <button class="preset-chip" data-knob-preset="profile">Profile</button>
+              <button class="preset-chip" data-knob-preset="layer">Layer</button>
+              <button class="preset-chip" data-knob-preset="off">Off</button>
+            </div>
+
+            <div class="field">
+              <label>Rotate Right (CW)</label>
+              <select id="knobCwTarget" class="key-select"></select>
+              <div class="knob-mod-row">
+                <select id="knobCwMod1" class="mod-select"></select>
+                <select id="knobCwMod2" class="mod-select"></select>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Rotate Left (CCW)</label>
+              <select id="knobCcTarget" class="key-select"></select>
+              <div class="knob-mod-row">
+                <select id="knobCcMod1" class="mod-select"></select>
+                <select id="knobCcMod2" class="mod-select"></select>
+              </div>
+            </div>
+
+            <div id="knobClickWrap" class="field" hidden>
+              <label>Knob Press (Click)</label>
+              <select id="knobClickTarget" class="key-select"></select>
+              <div class="knob-mod-row">
+                <select id="knobClickMod1" class="mod-select"></select>
+                <select id="knobClickMod2" class="mod-select"></select>
+              </div>
+            </div>
+            <p class="hint small-txt" id="knobClickNote" hidden>On 100% ANSI stock firmware, Knob Press is fixed to Mute. Rotate Right and Left can be bound to any key or action.</p>
+
+            <div class="btn-row">
+              <button class="btn btn-secondary btn-sm" id="btnSaveKnobLocal">Update Knob</button>
+              <button class="btn btn-danger-ghost btn-sm" id="btnResetKnobHw">Reset to Volume</button>
+            </div>
+          </div>
         </div>
 
         <div class="card">
@@ -423,25 +472,24 @@
           </div>
 
           <div id="calViewScan" class="cal-view" hidden>
-            <p class="hint">Press every key (or swapped switches) all the way to bottom-out. Heatmap lights up keys by press count. Click any key on the board (like Fn) to mark it manually.</p>
+            <p class="hint">Firmware mutes USB typing during scan so keys will not type into Windows. Press every key (or any swapped switch) firmly all the way down row by row, then save. Optional: click or drag keys on the diagram to mark rows as you go.</p>
             <div class="cal-progress-track"><div class="cal-progress-fill ok" id="calScanFill"></div></div>
             <div class="row-between">
-              <strong class="mono small-txt" id="calScanCount">0 / 103 keys</strong>
-              <span class="mono muted small-txt" id="calScanPresses">0 presses</span>
+              <strong class="mono small-txt" id="calScanCount">Marked: 0 / 104</strong>
+              <span class="mono muted small-txt">Manual checklist</span>
             </div>
-            <div class="hint mono cal-remaining" id="calRemaining" hidden></div>
-            <div class="hint small-txt" id="calNoInputHint" hidden>If your firmware mutes typing during scan, press every key on the physical keyboard row by row, then click Finish &amp; Save.</div>
             <button class="btn btn-primary btn-sm btn-full" id="btnCalFinish">Finish &amp; Save to Flash</button>
             <div class="btn-row">
-              <button class="btn btn-ghost btn-xs" id="btnCalResetMap">Reset Heatmap</button>
+              <button class="btn btn-ghost btn-xs" id="btnCalResetMap">Clear Marks</button>
               <button class="btn btn-danger-ghost btn-xs" id="btnCalAbort">Exit Scan</button>
             </div>
           </div>
 
           <div id="calViewDone" class="cal-view" hidden>
-            <p class="hint cal-ok-text">Calibration saved to keyboard flash. Verify a few switches with Live Travel Test (0.0 mm rest, 4.0 mm bottom-out).</p>
+            <p class="hint cal-ok-text">Calibration saved and typing restored. Run the live Heatmap Tester or Live Travel Test to verify every switch.</p>
             <div class="btn-row">
-              <button class="btn btn-primary btn-xs" id="btnCalVerifyTravel">Verify Live Travel</button>
+              <button class="btn btn-primary btn-xs" id="btnCalVerifyHeatmap">Verify Heatmap</button>
+              <button class="btn btn-secondary btn-xs" id="btnCalVerifyTravel">Verify Travel</button>
               <button class="btn btn-ghost btn-xs" id="btnCalDone">Done</button>
             </div>
           </div>
@@ -467,7 +515,7 @@
 
         <div class="card" id="cardKeyTester">
           <div class="card-head">
-            <h2>Key &amp; Chatter Test</h2>
+            <h2>Key Heatmap &amp; Chatter</h2>
             <div class="head-right">
               <button class="btn btn-ghost btn-xs" id="btnKeyTestReset">Reset</button>
               <label class="switch">
@@ -476,13 +524,14 @@
               </label>
             </div>
           </div>
-          <p class="hint">Enable and press keys to verify matrix switches and flag double-press chatter (&lt;20 ms).</p>
+          <p class="hint">Enable and press keys for a live press-count heatmap (1x/2x/3x+) and double-press chatter check (&lt;20 ms).</p>
           <div class="poll-stats">
             <div class="stat-box"><span class="stat-lbl">Tested</span><strong class="mono" id="ktTested">0 / 104</strong></div>
             <div class="stat-box"><span class="stat-lbl">Presses</span><strong class="mono" id="ktPresses">0</strong></div>
             <div class="stat-box"><span class="stat-lbl">Last Key</span><strong class="mono" id="ktLastKey">--</strong></div>
             <div class="stat-box" id="ktChatterBox"><span class="stat-lbl">Chatter</span><strong class="mono" id="ktChatter">0</strong></div>
           </div>
+          <div class="hint mono cal-remaining" id="ktRemaining" hidden></div>
           <div class="hint mono kt-alert" id="ktAlert" hidden></div>
         </div>
 
@@ -611,9 +660,9 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="keyboard-layout.js?v=1.3.1"></script>
-  <script src="protocol.js?v=1.3.1"></script>
-  <script src="webhid-backend.js?v=1.3.1"></script>
-  <script src="app.js?v=1.3.1"></script>
+  <script src="keyboard-layout.js?v=1.3.2"></script>
+  <script src="protocol.js?v=1.3.2"></script>
+  <script src="webhid-backend.js?v=1.3.2"></script>
+  <script src="app.js?v=1.3.2"></script>
 </body>
 </html>

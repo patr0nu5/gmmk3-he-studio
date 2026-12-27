@@ -295,6 +295,10 @@ window.GMMK3_LAYOUTS = (() => {
     { id: "MouseBack", label: "Mouse: Back" },
     { id: "MouseScrollUp", label: "Mouse: Scroll Up" },
     { id: "MouseScrollDown", label: "Mouse: Scroll Down" },
+    { id: "MouseScrollLeft", label: "Mouse: Scroll Left" },
+    { id: "MouseScrollRight", label: "Mouse: Scroll Right" },
+    { id: "ScreenBrightnessUp", label: "Display: Brightness +" },
+    { id: "ScreenBrightnessDown", label: "Display: Brightness -" },
     { id: "ProfileCycleUp", label: "Board: Next Profile" },
     { id: "ProfileCycleDown", label: "Board: Previous Profile" },
     { id: "LayerCycleUp", label: "Board: Next Layer" },
@@ -308,7 +312,8 @@ window.GMMK3_LAYOUTS = (() => {
     "MediaPlayPause", "MediaStop", "MediaTrackNext", "MediaTrackPrevious",
     "MediaVolumeUp", "MediaVolumeDown", "MediaMute", "MediaPlayer",
     "MouseLeft", "MouseRight", "MouseMiddle", "MouseForward", "MouseBack",
-    "MouseScrollUp", "MouseScrollDown",
+    "MouseScrollUp", "MouseScrollDown", "MouseScrollLeft", "MouseScrollRight",
+    "ScreenBrightnessUp", "ScreenBrightnessDown",
     "ProfileCycleUp", "ProfileCycleDown", "LayerCycleUp", "LayerCycleDown",
     "LedBrightnessUp", "LedBrightnessDown"
   ]);

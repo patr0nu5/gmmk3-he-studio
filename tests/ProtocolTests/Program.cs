@@ -491,6 +491,58 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq(true, mediaRes.Success, "CORE media remap import succeeds");
     AssertEq("MediaVolumeUp", mediaRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Multimedia_Fun_6 -> MediaVolumeUp");
     AssertEq("ProfileCycleUp", mediaRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[1].TargetKey, "CORE KEYBOARD_Fun_10 -> ProfileCycleUp");
+
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("100", "EncoderUp", out byte encUp100) && encUp100 == 108, "100% EncoderUp=108");
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("100", "EncoderDown", out byte encDn100) && encDn100 == 109, "100% EncoderDown=109");
+    AssertEq(false, Protocol.TryGetRemapPhysicalKey("100", "EncoderClick", out _), "100% EncoderClick excluded from OOB 255");
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("75", "EncoderUp", out byte encUp75) && encUp75 == 59, "75% EncoderUp=59");
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("75", "EncoderDown", out byte encDn75) && encDn75 == 65, "75% EncoderDown=65");
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("75", "EncoderClick", out byte encClk75) && encClk75 == 84, "75% EncoderClick=84");
+    AssertEq(true, Protocol.TryGetRemapPhysicalKey("65", "EncoderClick", out byte encClk65) && encClk65 == 84, "65% EncoderClick=84");
+
+    byte[] scrL = Protocol.EncodeDeviceKeyCode("MouseScrollLeft");
+    AssertEq((byte)1, scrL[0], "MouseScrollLeft b0=1");
+    AssertEq((byte)245, scrL[2], "MouseScrollLeft b2=245");
+    AssertEq((byte)1, scrL[3], "MouseScrollLeft b3=1");
+    byte[] briUp = Protocol.EncodeDeviceKeyCode("ScreenBrightnessUp");
+    AssertEq((byte)3, briUp[0], "ScreenBrightnessUp b0=3");
+    AssertEq((byte)111, briUp[2], "ScreenBrightnessUp b2=111");
+    byte[] defUp = Protocol.GetDefaultKeyCode("EncoderUp");
+    AssertEq((byte)233, defUp[2], "EncoderUp default is VolumeUp 233");
+    byte[] defDn = Protocol.GetDefaultKeyCode("EncoderDown");
+    AssertEq((byte)234, defDn[2], "EncoderDown default is VolumeDown 234");
+    byte[] mod2Only = Protocol.EncodeDeviceKeyCode("KeyC", null, "ShiftLeft");
+    AssertEq((byte)225, mod2Only[1], "Mod2-only puts ShiftLeft in slot 1");
+    AssertEq((byte)6, mod2Only[2], "Mod2-only puts KeyC in slot 2");
+
+    var rotData = ProfileStore.CreateDefaultData();
+    rotData.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = "EncoderUp", TargetKey = "Equal", Modifier1 = "ControlLeft" });
+    rotData.Profiles[0].Layers[0].Keybindings.Remaps.Add(new RemapBinding { SourceKey = "EncoderDown", TargetKey = "Minus", Modifier1 = "ControlLeft" });
+    Protocol.SanitizeStudioData(rotData);
+    AssertEq(2, rotData.Profiles[0].Layers[0].Keybindings.Remaps.Count, "Sanitize preserves rotary remaps");
+    AssertEq("ControlLeft", rotData.Profiles[0].Layers[0].Keybindings.Remaps[0].Modifier1, "Sanitize preserves modifier on keyboard-key rotary remap");
+
+    string rotCore = """
+    {
+      "profiles": [{
+        "order": 0,
+        "layers": {
+          "0": {
+            "keybindingData": {
+              "boundKeys": [
+                { "componentIdentifier": "RotaryEncoder", "target": { "bindingType": "Zoom" } }
+              ]
+            }
+          }
+        }
+      }]
+    }
+    """;
+    var rotImp = CoreImporter.ImportFromJson(rotCore);
+    AssertEq(true, rotImp.Success, "CORE RotaryEncoder Zoom import succeeds");
+    AssertEq("EncoderUp", rotImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].SourceKey, "CORE Zoom -> EncoderUp");
+    AssertEq("Equal", rotImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Zoom CW -> Equal");
+    AssertEq("ControlLeft", rotImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].Modifier1, "CORE Zoom CW -> LCtrl");
 }
 
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");

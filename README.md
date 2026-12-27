@@ -17,9 +17,9 @@ I wrote this because Glorious CORE is genuinely awful spaghetti code. On my boar
 - Actuation (0.1 to 4.0 mm), Rapid Trigger press/release sensitivity, bottom deadzone, and per-key overrides
 - Live Hall Effect travel readout so you can see if a switch is actually triggering early
 - Whole-keyboard base lighting (all 19 built-in firmware effects with a live animated preview right on the UI board, plus the 100% brightness clamping bug fixed) and a drag-to-paint per-key editor with right-click eyedropper and `Ctrl+Z` / `Ctrl+Y` undo/redo that actually works on the Badge LED too (Glorious CORE writes the badge to the wrong slot, so badge color never saves there)
-- Key remaps (including Media controls, Mouse scroll/buttons, Profile/Layer cycle, LED brightness, and Disabled/Off), Mod-Tap, Toggle keys, and 4-point DKS
-- Guided switch calibration wizard with live pressed-key heatmap, rest-baseline countdown, and post-calibration travel verification (using proper 65-byte HID reports)
-- Built-in Key Matrix & Chatter Tester (< 20 ms double-press detection) plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`) for reporting unsupported ISO or Wireless models
+- Key remaps (including Media controls, Mouse scroll/buttons, Display brightness, Profile/Layer cycle, LED brightness, and Disabled/Off), **full Rotary Knob rebinding** (presets or any custom key/modifier for Rotate Right, Rotate Left, and Knob Click on 75%/65%), Mod-Tap, Toggle keys, and 4-point DKS
+- Guided switch calibration wizard (with hands-off rest countdown, optional manual row checklist, and post-calibration Live Heatmap & Travel verification using proper 65-byte HID reports)
+- Built-in live Key Heatmap (`1x/2x/3x+` press counts + missing keys list) & Chatter Tester (< 20 ms double-press detection), plus a 1-click Board Probe (`Tools -> Probe Board (VID:PID)`) for reporting unsupported ISO or Wireless models
 - Onboard flash sync on startup for what the firmware lets you read (active slot, base lighting, actuation mode, firmware version, USB polling rate)
 - Copy Profile/Layer, Reset Local Profiles, and 1-click import from Glorious CORE's `DeviceProfiles.json`
 - Native Win32 `WM_INPUT` polling tester and USB polling descriptor check

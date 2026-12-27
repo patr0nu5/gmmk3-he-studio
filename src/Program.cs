@@ -366,12 +366,13 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
     var kb = prof.Layers[l].Keybindings;
 
     var steps = new List<(byte[], int, string)>();
-    var keyMap = Protocol.GetPhysicalKeyMap(hid.GetConnectedLayout());
+    string layout = hid.GetConnectedLayout();
+    var keyMap = Protocol.GetPhysicalKeyMap(layout);
     byte[] zero4 = [0, 0, 0, 0];
 
     foreach (var r in kb.Remaps)
     {
-        if (!keyMap.TryGetValue(r.SourceKey, out byte phys)) continue;
+        if (!Protocol.TryGetRemapPhysicalKey(layout, r.SourceKey, out byte phys)) continue;
         byte[] code4 = Protocol.EncodeDeviceKeyCode(r.TargetKey, r.Modifier1, r.Modifier2);
         steps.Add((Protocol.BuildSetKeystroke(p, l, phys, code4, 0), Protocol.DefaultDelayMs, $"Remap {r.SourceKey} -> {r.TargetKey}"));
     }
@@ -432,23 +433,44 @@ app.MapPost("/api/apply/keybindings", async (StudioData data, ProfileStore store
 
 app.MapPost("/api/keybindings/clear", async (ClearBindingRequest req, ProfileStore store, HidTransport hid, CancellationToken ct) =>
 {
-    var keyMap = Protocol.GetPhysicalKeyMap(hid.GetConnectedLayout());
-    if (string.IsNullOrEmpty(req.Key) || !keyMap.TryGetValue(req.Key, out byte phys))
-        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key for active layout: {req.Key}" });
-
+    string layout = hid.GetConnectedLayout();
     int p = Math.Clamp(req.ProfileIndex, 0, 2);
     int l = Math.Clamp(req.LayerIndex, 0, 2);
-    byte[] zero4 = [0, 0, 0, 0];
-    byte[] def4 = Protocol.HidKeyCodeMap.ContainsKey(req.Key) ? Protocol.EncodeDeviceKeyCode(req.Key) : zero4;
 
-    var steps = new List<(byte[], int, string)>
+    if (req.Key == "RotaryEncoder")
     {
-        (Protocol.BuildSetKeystroke(p, l, phys, def4, 0), Protocol.ComplexKeystrokeDelayMs, $"Restore {req.Key} default"),
-        (Protocol.BuildSetKeystroke(p, l, phys, zero4, 1), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot1"),
-        (Protocol.BuildSetKeystroke(p, l, phys, zero4, 2), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot2"),
-        (Protocol.BuildSetKeystroke(p, l, phys, zero4, 3), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot3"),
-        (Protocol.BuildClearHeKey(p, l, phys), Protocol.DefaultDelayMs, $"Clear HE mode on {req.Key}")
-    };
+        var rotMap = Protocol.GetRotaryKeyMap(layout);
+        var rotSteps = new List<(byte[], int, string)>();
+        foreach (var kv in rotMap)
+        {
+            rotSteps.Add((Protocol.BuildSetKeystroke(p, l, kv.Value, Protocol.GetDefaultKeyCode(kv.Key), 0), Protocol.DefaultDelayMs, $"Restore {kv.Key} default"));
+        }
+        var rotRes = await hid.ExecuteBatchAsync("Reset Knob Bindings", rotSteps, 0, ct);
+        if (rotRes.Success)
+        {
+            store.Update(data =>
+            {
+                data.Profiles[p].Layers[l].Keybindings.Remaps.RemoveAll(x => Protocol.IsRotaryKey(x.SourceKey));
+            });
+        }
+        return Results.Ok(rotRes);
+    }
+
+    if (string.IsNullOrEmpty(req.Key) || !Protocol.TryGetRemapPhysicalKey(layout, req.Key, out byte phys))
+        return Results.BadRequest(new ApplyResultDto { Success = false, Message = $"Unknown key for active layout: {req.Key}" });
+
+    byte[] zero4 = [0, 0, 0, 0];
+    byte[] def4 = Protocol.GetDefaultKeyCode(req.Key);
+
+    List<(byte[], int, string)> steps = Protocol.IsRotaryKey(req.Key)
+        ? [(Protocol.BuildSetKeystroke(p, l, phys, def4, 0), Protocol.DefaultDelayMs, $"Restore {req.Key} default")]
+        : [
+            (Protocol.BuildSetKeystroke(p, l, phys, def4, 0), Protocol.ComplexKeystrokeDelayMs, $"Restore {req.Key} default"),
+            (Protocol.BuildSetKeystroke(p, l, phys, zero4, 1), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot1"),
+            (Protocol.BuildSetKeystroke(p, l, phys, zero4, 2), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot2"),
+            (Protocol.BuildSetKeystroke(p, l, phys, zero4, 3), Protocol.ComplexKeystrokeDelayMs, $"Clear {req.Key} slot3"),
+            (Protocol.BuildClearHeKey(p, l, phys), Protocol.DefaultDelayMs, $"Clear HE mode on {req.Key}")
+        ];
 
     var res = await hid.ExecuteBatchAsync($"Reset {req.Key} Binding", steps, 0, ct);
     if (res.Success)

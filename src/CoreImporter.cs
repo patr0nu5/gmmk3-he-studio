@@ -342,9 +342,22 @@ public static class CoreImporter
                             foreach (var item in boundArr.EnumerateArray())
                             {
                                 string? source = GetString(item, "componentIdentifier");
-                                if (string.IsNullOrWhiteSpace(source) || !Protocol.PhysicalKeyMap.ContainsKey(source))
-                                    continue;
+                                if (string.IsNullOrWhiteSpace(source)) continue;
                                 if (!item.TryGetProperty("target", out var tgt) || tgt.ValueKind != JsonValueKind.Object)
+                                    continue;
+                                if (source == "RotaryEncoder")
+                                {
+                                    string? bType = GetString(tgt, "bindingType");
+                                    var pair = MapCoreRotaryBinding(bType);
+                                    if (pair is not null)
+                                    {
+                                        dstLayer.Keybindings.Remaps.Add(pair.Value.Up);
+                                        dstLayer.Keybindings.Remaps.Add(pair.Value.Down);
+                                        bindingsCount += 2;
+                                    }
+                                    continue;
+                                }
+                                if (!Protocol.PhysicalKeyMap.ContainsKey(source) && !Protocol.IsRotaryKey(source))
                                     continue;
                                 string? targetKey = NormalizeCoreOutputKey(GetString(tgt, "keyIdentifier") ?? GetString(tgt, "key") ?? GetString(tgt, "bindingValue"));
                                 if (string.IsNullOrWhiteSpace(targetKey) || !Protocol.IsValidOutputKey(targetKey))
@@ -411,9 +424,25 @@ public static class CoreImporter
             "MOUSE_Fun_18" or "mouse_forward" => "MouseForward",
             "MOUSE_Fun_19" or "MouseScrollUp" => "MouseScrollUp",
             "MOUSE_Fun_20" or "MouseScrollDown" => "MouseScrollDown",
+            "MouseScrollLeft" => "MouseScrollLeft",
+            "MouseScrollRight" => "MouseScrollRight",
+            "Brightness_Increase" => "ScreenBrightnessUp",
+            "Brightness_Decrease" => "ScreenBrightnessDown",
             _ => raw
         };
     }
+
+    private static (RemapBinding Up, RemapBinding Down)? MapCoreRotaryBinding(string? bindingType) => bindingType switch
+    {
+        "LightingBrightness" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "LedBrightnessUp" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "LedBrightnessDown" }),
+        "Zoom" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "Equal", Modifier1 = "ControlLeft" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "Minus", Modifier1 = "ControlLeft" }),
+        "ScrollX" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "MouseScrollDown" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "MouseScrollUp" }),
+        "ScrollY" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "MouseScrollRight" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "MouseScrollLeft" }),
+        "ScrubVideo" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "ArrowRight", Modifier1 = "ControlLeft" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "ArrowLeft", Modifier1 = "ControlLeft" }),
+        "SwitchApplications" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "Escape", Modifier1 = "AltLeft" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "Escape", Modifier1 = "AltLeft", Modifier2 = "ShiftLeft" }),
+        "SoundControl" => (new RemapBinding { SourceKey = "EncoderUp", TargetKey = "MediaVolumeUp" }, new RemapBinding { SourceKey = "EncoderDown", TargetKey = "MediaVolumeDown" }),
+        _ => null
+    };
 
     private static bool IsValidTriggerAndTarget(string? trigger, string? target) =>
         !string.IsNullOrWhiteSpace(trigger) &&

@@ -143,6 +143,10 @@
     MediaPlayer: [3, 0, 131, 1],
     MouseScrollUp: [1, 0, 248, 255],
     MouseScrollDown: [1, 0, 248, 1],
+    MouseScrollLeft: [1, 0, 245, 1],
+    MouseScrollRight: [1, 0, 245, 255],
+    ScreenBrightnessUp: [3, 0, 111, 0],
+    ScreenBrightnessDown: [3, 0, 112, 0],
     ProfileCycleUp: [8, 0, 2, 0],
     ProfileCycleDown: [8, 0, 1, 0],
     LayerCycleUp: [8, 0, 4, 0],
@@ -150,6 +154,35 @@
     LedBrightnessUp: [13, 2, 1, 0],
     LedBrightnessDown: [13, 2, 2, 0]
   };
+
+  const ROTARY_KEY_MAP_100 = { EncoderUp: 108, EncoderDown: 109 };
+  const ROTARY_KEY_MAP_COMPACT = { EncoderUp: 59, EncoderDown: 65, EncoderClick: 84 };
+
+  function getRotaryKeyMap(layout) {
+    if (layout === "75" || layout === "65") return ROTARY_KEY_MAP_COMPACT;
+    return ROTARY_KEY_MAP_100;
+  }
+
+  function isRotaryKey(key) {
+    return key === "EncoderUp" || key === "EncoderDown" || key === "EncoderClick";
+  }
+
+  function getRemapPhysicalKey(layout, key) {
+    if (!key) return null;
+    const km = getPhysicalKeyMap(layout);
+    if (Object.prototype.hasOwnProperty.call(km, key)) return km[key];
+    const rm = getRotaryKeyMap(layout);
+    if (Object.prototype.hasOwnProperty.call(rm, key)) return rm[key];
+    return null;
+  }
+
+  function getDefaultKeyCode(key) {
+    if (key === "EncoderUp") return encodeDeviceKeyCode("MediaVolumeUp");
+    if (key === "EncoderDown") return encodeDeviceKeyCode("MediaVolumeDown");
+    if (key === "EncoderClick") return encodeDeviceKeyCode("MediaMute");
+    if (key && Object.prototype.hasOwnProperty.call(HID_KEY_CODE_MAP, key)) return encodeDeviceKeyCode(key);
+    return new Uint8Array(4);
+  }
 
   function isValidOutputKey(key) {
     return typeof key === "string" && key.length > 0 && (
@@ -315,6 +348,7 @@
     let data;
     if (mod1 !== 0 && mod2 !== 0) data = [0, mod1, mod2, mapped];
     else if (mod1 !== 0) data = [0, mod1, mapped, 0];
+    else if (mod2 !== 0) data = [0, mod2, mapped, 0];
     else data = [0, 0, mapped, 0];
     if (isMouse) data[0] = 1;
     return new Uint8Array(data);
@@ -770,7 +804,7 @@
 
         const rMap = new Map();
         for (const r of (Array.isArray(layer.keybindings.remaps) ? layer.keybindings.remaps : [])) {
-          if (!r || !hasPhys(r.sourceKey) || !hasOut(r.targetKey)) continue;
+          if (!r || (!hasPhys(r.sourceKey) && !isRotaryKey(r.sourceKey)) || !hasOut(r.targetKey)) continue;
           const allowMods = !Object.prototype.hasOwnProperty.call(SPECIAL_KEY_CODE_MAP, r.targetKey) && r.targetKey !== "None" && !r.targetKey.startsWith("Mouse");
           rMap.set(r.sourceKey, {
             sourceKey: r.sourceKey,
@@ -846,6 +880,8 @@
     PHYSICAL_KEY_MAP_100,
     PHYSICAL_KEY_MAP_75,
     PHYSICAL_KEY_MAP_65,
+    ROTARY_KEY_MAP_100,
+    ROTARY_KEY_MAP_COMPACT,
     HID_KEY_CODE_MAP,
     SPECIAL_KEY_CODE_MAP,
     EFFECT_MAP,
@@ -853,6 +889,10 @@
     MULTICOLOR_ONLY_EFFECTS,
     ACTUATION_MODE_NAMES,
     POLLING_RATE_MAP,
+    getRotaryKeyMap,
+    isRotaryKey,
+    getRemapPhysicalKey,
+    getDefaultKeyCode,
     isValidOutputKey,
     getPhysicalKeyMap,
     getBadgeLedIndex,

@@ -682,9 +682,21 @@
           MOUSE_Fun_17: "MouseBack", mouse_back: "MouseBack",
           MOUSE_Fun_18: "MouseForward", mouse_forward: "MouseForward",
           MOUSE_Fun_19: "MouseScrollUp", MouseScrollUp: "MouseScrollUp",
-          MOUSE_Fun_20: "MouseScrollDown", MouseScrollDown: "MouseScrollDown"
+          MOUSE_Fun_20: "MouseScrollDown", MouseScrollDown: "MouseScrollDown",
+          MouseScrollLeft: "MouseScrollLeft", MouseScrollRight: "MouseScrollRight",
+          Brightness_Increase: "ScreenBrightnessUp", Brightness_Decrease: "ScreenBrightnessDown"
         };
         return Object.prototype.hasOwnProperty.call(aliases, raw) ? aliases[raw] : raw;
+      };
+      const mapCoreRotary = (bType) => {
+        if (bType === "LightingBrightness") return [{ sourceKey: "EncoderUp", targetKey: "LedBrightnessUp", modifier1: null, modifier2: null }, { sourceKey: "EncoderDown", targetKey: "LedBrightnessDown", modifier1: null, modifier2: null }];
+        if (bType === "Zoom") return [{ sourceKey: "EncoderUp", targetKey: "Equal", modifier1: "ControlLeft", modifier2: null }, { sourceKey: "EncoderDown", targetKey: "Minus", modifier1: "ControlLeft", modifier2: null }];
+        if (bType === "ScrollX") return [{ sourceKey: "EncoderUp", targetKey: "MouseScrollDown", modifier1: null, modifier2: null }, { sourceKey: "EncoderDown", targetKey: "MouseScrollUp", modifier1: null, modifier2: null }];
+        if (bType === "ScrollY") return [{ sourceKey: "EncoderUp", targetKey: "MouseScrollRight", modifier1: null, modifier2: null }, { sourceKey: "EncoderDown", targetKey: "MouseScrollLeft", modifier1: null, modifier2: null }];
+        if (bType === "ScrubVideo") return [{ sourceKey: "EncoderUp", targetKey: "ArrowRight", modifier1: "ControlLeft", modifier2: null }, { sourceKey: "EncoderDown", targetKey: "ArrowLeft", modifier1: "ControlLeft", modifier2: null }];
+        if (bType === "SwitchApplications") return [{ sourceKey: "EncoderUp", targetKey: "Escape", modifier1: "AltLeft", modifier2: null }, { sourceKey: "EncoderDown", targetKey: "Escape", modifier1: "AltLeft", modifier2: "ShiftLeft" }];
+        if (bType === "SoundControl") return [{ sourceKey: "EncoderUp", targetKey: "MediaVolumeUp", modifier1: null, modifier2: null }, { sourceKey: "EncoderDown", targetKey: "MediaVolumeDown", modifier1: null, modifier2: null }];
+        return null;
       };
       const hasOut = (k) => P.isValidOutputKey(k);
 
@@ -822,9 +834,14 @@
           const bound = srcLayer.keybindingData && Array.isArray(srcLayer.keybindingData.boundKeys) ? srcLayer.keybindingData.boundKeys : [];
           for (const item of bound) {
             const source = item && item.componentIdentifier;
+            if (source === "RotaryEncoder") {
+              const pair = mapCoreRotary(item && item.target && item.target.bindingType);
+              if (pair) dstLayer.keybindings.remaps.push(pair[0], pair[1]);
+              continue;
+            }
             const rawTarget = item && item.target && (item.target.keyIdentifier || item.target.key || item.target.bindingValue);
             const targetKey = normalizeCoreKey(rawTarget);
-            if (hasPhys(source) && P.isValidOutputKey(targetKey)) {
+            if ((hasPhys(source) || P.isRotaryKey(source)) && P.isValidOutputKey(targetKey)) {
               dstLayer.keybindings.remaps.push({ sourceKey: source, targetKey, modifier1: null, modifier2: null });
             }
           }
@@ -975,8 +992,8 @@
         const steps = [];
 
         for (const r of kb.remaps) {
-          if (!Object.prototype.hasOwnProperty.call(keyMap, r.sourceKey)) continue;
-          const phys = keyMap[r.sourceKey];
+          const phys = P.getRemapPhysicalKey(layout, r.sourceKey);
+          if (phys === null) continue;
           steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(r.targetKey, r.modifier1, r.modifier2), 0), P.DEFAULT_DELAY_MS, `Remap ${r.sourceKey} -> ${r.targetKey}`]);
         }
         for (const mt of kb.modTaps) {
@@ -1021,22 +1038,41 @@
 
       if (method === "POST" && route === "/api/keybindings/clear") {
         const layout = connectedSpec ? connectedSpec.layout : "100";
-        const keyMap = P.getPhysicalKeyMap(layout);
-        if (!Object.prototype.hasOwnProperty.call(keyMap, body.key)) {
-          throw new Error(`Unknown key for active layout: ${body.key}`);
-        }
-        const phys = keyMap[body.key];
         const p = Math.min(2, Math.max(0, body.profileIndex ?? 0));
         const l = Math.min(2, Math.max(0, body.layerIndex ?? 0));
+
+        if (body.key === "RotaryEncoder") {
+          const rotMap = P.getRotaryKeyMap(layout);
+          const rotSteps = Object.entries(rotMap).map(([k, phys]) => [
+            P.buildSetKeystroke(p, l, phys, P.getDefaultKeyCode(k), 0),
+            P.DEFAULT_DELAY_MS,
+            `Restore ${k} default`
+          ]);
+          const rotRes = await executeBatch("Reset Knob Bindings", rotSteps);
+          if (rotRes.success) {
+            updateData(d => {
+              d.profiles[p].layers[l].keybindings.remaps = d.profiles[p].layers[l].keybindings.remaps.filter(x => !P.isRotaryKey(x.sourceKey));
+            });
+          }
+          return rotRes;
+        }
+
+        const phys = P.getRemapPhysicalKey(layout, body.key);
+        if (phys === null) {
+          throw new Error(`Unknown key for active layout: ${body.key}`);
+        }
         const zero4 = new Uint8Array(4);
-        const def4 = Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, body.key) ? P.encodeDeviceKeyCode(body.key) : zero4;
-        const res = await executeBatch(`Reset ${body.key} Binding`, [
-          [P.buildSetKeystroke(p, l, phys, def4, 0), P.COMPLEX_KEYSTROKE_DELAY_MS, `Restore ${body.key} default`],
-          [P.buildSetKeystroke(p, l, phys, zero4, 1), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot1`],
-          [P.buildSetKeystroke(p, l, phys, zero4, 2), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot2`],
-          [P.buildSetKeystroke(p, l, phys, zero4, 3), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot3`],
-          [P.buildClearHeKey(p, l, phys), P.DEFAULT_DELAY_MS, `Clear HE mode on ${body.key}`]
-        ]);
+        const def4 = P.getDefaultKeyCode(body.key);
+        const steps = P.isRotaryKey(body.key)
+          ? [[P.buildSetKeystroke(p, l, phys, def4, 0), P.DEFAULT_DELAY_MS, `Restore ${body.key} default`]]
+          : [
+              [P.buildSetKeystroke(p, l, phys, def4, 0), P.COMPLEX_KEYSTROKE_DELAY_MS, `Restore ${body.key} default`],
+              [P.buildSetKeystroke(p, l, phys, zero4, 1), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot1`],
+              [P.buildSetKeystroke(p, l, phys, zero4, 2), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot2`],
+              [P.buildSetKeystroke(p, l, phys, zero4, 3), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot3`],
+              [P.buildClearHeKey(p, l, phys), P.DEFAULT_DELAY_MS, `Clear HE mode on ${body.key}`]
+            ];
+        const res = await executeBatch(`Reset ${body.key} Binding`, steps);
         if (res.success) {
           updateData(d => {
             const kb = d.profiles[p].layers[l].keybindings;

@@ -181,6 +181,20 @@ for (let id = 0; id <= 18; id++) {
   const dis = P.encodeDeviceKeyCode("None");
   assertEq(0, dis[0], "JS None b0=0");
   assertEq(0, dis[2], "JS None b2=0");
+
+  assertEq(108, P.getRemapPhysicalKey("100", "EncoderUp"), "JS 100% EncoderUp=108");
+  assertEq(109, P.getRemapPhysicalKey("100", "EncoderDown"), "JS 100% EncoderDown=109");
+  assertEq(null, P.getRemapPhysicalKey("100", "EncoderClick"), "JS 100% EncoderClick null");
+  assertEq(59, P.getRemapPhysicalKey("75", "EncoderUp"), "JS 75% EncoderUp=59");
+  assertEq(65, P.getRemapPhysicalKey("75", "EncoderDown"), "JS 75% EncoderDown=65");
+  assertEq(84, P.getRemapPhysicalKey("75", "EncoderClick"), "JS 75% EncoderClick=84");
+  assertEq(245, P.encodeDeviceKeyCode("MouseScrollLeft")[2], "JS MouseScrollLeft=245");
+  assertEq(111, P.encodeDeviceKeyCode("ScreenBrightnessUp")[2], "JS ScreenBrightnessUp=111");
+  assertEq(233, P.getDefaultKeyCode("EncoderUp")[2], "JS EncoderUp default=233");
+  assertEq(234, P.getDefaultKeyCode("EncoderDown")[2], "JS EncoderDown default=234");
+  const mod2Only = P.encodeDeviceKeyCode("KeyC", null, "ShiftLeft");
+  assertEq(225, mod2Only[1], "JS Mod2-only puts ShiftLeft in slot 1");
+  assertEq(6, mod2Only[2], "JS Mod2-only puts KeyC in slot 2");
 }
 
 {
@@ -371,10 +385,40 @@ for (let id = 0; id <= 18; id++) {
     const mediaImp = await backend.send("POST", "/api/import", {
       profiles: [{
         order: 0,
-        layers: { "0": { keybindingData: { boundKeys: [{ componentIdentifier: "F11", target: { bindingValue: "Multimedia_Fun_6" } }] } } }
+        layers: {
+          "0": {
+            keybindingData: {
+              boundKeys: [
+                { componentIdentifier: "F11", target: { bindingValue: "Multimedia_Fun_6" } },
+                { componentIdentifier: "RotaryEncoder", target: { bindingType: "Zoom" } }
+              ]
+            }
+          }
+        }
       }]
     });
     assertEq("MediaVolumeUp", mediaImp.profiles[0].layers[0].keybindings.remaps[0].targetKey, "WebHID CORE Multimedia_Fun_6 import");
+    assertEq("EncoderUp", mediaImp.profiles[0].layers[0].keybindings.remaps[1].sourceKey, "WebHID CORE RotaryEncoder Zoom -> EncoderUp");
+    assertEq("Equal", mediaImp.profiles[0].layers[0].keybindings.remaps[1].targetKey, "WebHID CORE RotaryEncoder Zoom -> Equal");
+
+    await backend.connect();
+    sentReports.length = 0;
+    const knobRes = await backend.send("POST", "/api/apply/keybindings", mediaImp);
+    assertEq(true, knobRes.success, "WebHID apply knob keybindings succeeds");
+    assertEq(19, sentReports[1][0], "WebHID EncoderUp sends 0x13");
+    assertEq(108, sentReports[1][2], "WebHID 100% EncoderUp phys=108");
+    assertEq(224, sentReports[1][9], "WebHID EncoderUp Zoom mod=LCtrl");
+    assertEq(46, sentReports[1][10], "WebHID EncoderUp Zoom key=Equal");
+
+    sentReports.length = 0;
+    const knobClr = await backend.send("POST", "/api/keybindings/clear", { profileIndex: 0, layerIndex: 0, key: "RotaryEncoder" });
+    assertEq(true, knobClr.success, "WebHID reset RotaryEncoder succeeds");
+    assertEq(2, sentReports.length, "WebHID 100% RotaryEncoder reset sends 2 packets (CW+CCW)");
+    assertEq(108, sentReports[0][2], "WebHID reset EncoderUp phys=108");
+    assertEq(233, sentReports[0][10], "WebHID reset EncoderUp restores Vol+ 233");
+    assertEq(109, sentReports[1][2], "WebHID reset EncoderDown phys=109");
+    assertEq(234, sentReports[1][10], "WebHID reset EncoderDown restores Vol- 234");
+    await backend.disconnect();
 
     const probe = await backend.probeUnsupportedBoard();
     assertEq(true, probe && probe.success, "WebHID board probe succeeds");

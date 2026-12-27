@@ -411,6 +411,14 @@ html, body {
   font-size: 8.5px;
   color: var(--muted);
 }
+.keycap.decor-knob.interactive { cursor: pointer; }
+.keycap.decor-knob.interactive:hover { border-color: #6b7ba0; transform: translateY(-1px); color: var(--text); }
+.keycap.decor-knob.kb-bound { border-color: #38bdf8; box-shadow: 0 0 10px rgba(56, 189, 248, 0.25); color: #7dd3fc; }
+.keycap.decor-knob.selected {
+  border-color: #fff !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35), 0 0 14px rgba(56, 189, 248, 0.55);
+  color: #fff;
+}
 
 .quick-bar {
   display: flex;
@@ -649,6 +657,16 @@ input[type="color"] {
 
 .dks-grid { display: flex; flex-direction: column; gap: 7px; }
 .dks-grid select { flex: 1; }
+.knob-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+}
+.knob-mod-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
 .chk { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); cursor: pointer; }
 
 .bindings-list { display: flex; flex-direction: column; gap: 5px; max-height: 170px; overflow-y: auto; }

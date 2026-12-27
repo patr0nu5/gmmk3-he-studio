@@ -161,12 +161,56 @@ public static class Protocol
         ["MediaPlayer"] = [3, 0, 131, 1],
         ["MouseScrollUp"] = [1, 0, 248, 255],
         ["MouseScrollDown"] = [1, 0, 248, 1],
+        ["MouseScrollLeft"] = [1, 0, 245, 1],
+        ["MouseScrollRight"] = [1, 0, 245, 255],
+        ["ScreenBrightnessUp"] = [3, 0, 111, 0],
+        ["ScreenBrightnessDown"] = [3, 0, 112, 0],
         ["ProfileCycleUp"] = [8, 0, 2, 0],
         ["ProfileCycleDown"] = [8, 0, 1, 0],
         ["LayerCycleUp"] = [8, 0, 4, 0],
         ["LayerCycleDown"] = [8, 0, 3, 0],
         ["LedBrightnessUp"] = [13, 2, 1, 0],
         ["LedBrightnessDown"] = [13, 2, 2, 0]
+    };
+
+    public static readonly IReadOnlyDictionary<string, byte> RotaryKeyMap100 = new Dictionary<string, byte>(StringComparer.Ordinal)
+    {
+        ["EncoderUp"] = 108,
+        ["EncoderDown"] = 109
+    };
+
+    public static readonly IReadOnlyDictionary<string, byte> RotaryKeyMapCompact = new Dictionary<string, byte>(StringComparer.Ordinal)
+    {
+        ["EncoderUp"] = 59,
+        ["EncoderDown"] = 65,
+        ["EncoderClick"] = 84
+    };
+
+    public static IReadOnlyDictionary<string, byte> GetRotaryKeyMap(string? layout) => layout switch
+    {
+        "75" => RotaryKeyMapCompact,
+        "65" => RotaryKeyMapCompact,
+        _ => RotaryKeyMap100
+    };
+
+    public static bool IsRotaryKey(string? key) =>
+        key is "EncoderUp" or "EncoderDown" or "EncoderClick";
+
+    public static bool TryGetRemapPhysicalKey(string? layout, string? key, out byte phys)
+    {
+        phys = 0;
+        if (string.IsNullOrEmpty(key)) return false;
+        if (GetPhysicalKeyMap(layout).TryGetValue(key, out phys)) return true;
+        return GetRotaryKeyMap(layout).TryGetValue(key, out phys);
+    }
+
+    public static byte[] GetDefaultKeyCode(string? key) => key switch
+    {
+        "EncoderUp" => EncodeDeviceKeyCode("MediaVolumeUp"),
+        "EncoderDown" => EncodeDeviceKeyCode("MediaVolumeDown"),
+        "EncoderClick" => EncodeDeviceKeyCode("MediaMute"),
+        _ when !string.IsNullOrEmpty(key) && HidKeyCodeMap.ContainsKey(key) => EncodeDeviceKeyCode(key),
+        _ => [0, 0, 0, 0]
     };
 
     public static bool IsValidOutputKey(string? key) =>
@@ -361,7 +405,7 @@ public static class Protocol
                     .ToList();
 
                 layer.Keybindings.Remaps = layer.Keybindings.Remaps
-                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && PhysicalKeyMap.ContainsKey(r.SourceKey) && IsValidOutputKey(r.TargetKey))
+                    .Where(r => r is not null && !string.IsNullOrEmpty(r.SourceKey) && (PhysicalKeyMap.ContainsKey(r.SourceKey) || IsRotaryKey(r.SourceKey)) && IsValidOutputKey(r.TargetKey))
                     .GroupBy(r => r.SourceKey)
                     .Select(g =>
                     {
@@ -440,6 +484,8 @@ public static class Protocol
             data = [0, mod1, mod2, mapped];
         else if (mod1 != 0)
             data = [0, mod1, mapped, 0];
+        else if (mod2 != 0)
+            data = [0, mod2, mapped, 0];
         else
             data = [0, 0, mapped, 0];
 
