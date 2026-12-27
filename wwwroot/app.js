@@ -619,13 +619,17 @@
     $("#btnFlashKeybindings").classList.toggle("btn-dirty", state.dirty.keybindings);
   }
 
+  let webHid = null;
+
   const api = {
     async get(path) {
+      if (webHid) return webHid.get(path);
       const r = await fetch(path);
       if (!r.ok) throw new Error(await r.text());
       return r.json();
     },
     async send(method, path, body) {
+      if (webHid) return webHid.send(method, path, body);
       const r = await fetch(path, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -657,6 +661,7 @@
     $$("button").forEach(b => {
       if (b.id !== "btnToggleLog" && b.id !== "btnClearLog" && b.id !== "btnCloseLog") {
         if (b.dataset.layout && state.status?.connected) b.disabled = true;
+        else if (b.id === "btnWebHidConnect" && state.status?.webHidSupported === false) b.disabled = true;
         else b.disabled = busy;
       }
     });
@@ -719,13 +724,28 @@
       b.disabled = !!(s.connected && s.layout);
     });
 
+    const isWebHid = Boolean(s.webHidMode || webHid);
+    const btnConn = $("#btnWebHidConnect");
+    if (btnConn) {
+      btnConn.hidden = !isWebHid;
+      if (isWebHid) {
+        btnConn.textContent = s.connected ? "Disconnect" : "Connect Keyboard";
+        btnConn.className = s.connected ? "btn btn-ghost btn-sm" : "btn btn-primary btn-sm";
+        btnConn.disabled = state.busy || s.webHidSupported === false;
+      }
+    }
+    const rawCard = $("#cardRawPolling");
+    if (rawCard) rawCard.hidden = isWebHid;
+    const desktopNote = $("#cardWebHidDesktopNote");
+    if (desktopNote) desktopNote.hidden = !isWebHid;
+
     $("#connDot").className = `brand-dot ${s.connected ? "online" : "offline"}`;
     const shortModel = (s.model || "GMMK 3 HE").replace(" Wired ANSI", "");
-    const hz = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : "";
+    const hz = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (isWebHid ? "WebHID" : "");
     const fw = s.firmwareWired || "";
     $("#connMeta").textContent = s.connected
       ? [shortModel, hz, fw].filter(Boolean).join("  ·  ")
-      : "Disconnected";
+      : (isWebHid ? (s.webHidSupported === false ? "WebHID Unsupported" : "WebHID · Click Connect Keyboard") : "Disconnected");
 
     $("#btnImportCore").hidden = !s.gloriousCoreProfilesAvailable;
     $("#toggleViz").checked = !!s.visualizationActive;
@@ -734,7 +754,7 @@
     const pill = $("#flashStatusPill");
     const fl = s.flashState;
     if (!s.connected || !fl) {
-      pill.textContent = "Offline · Local profile";
+      pill.textContent = isWebHid ? "WebHID · Not connected" : "Offline · Local profile";
       pill.className = "flash-pill mono warn";
       pill.title = s.error || "Keyboard disconnected";
     } else {
@@ -750,18 +770,18 @@
     }
 
     if (s.connected) {
-      $("#hwPollingBadge").textContent = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : "-- Hz";
+      $("#hwPollingBadge").textContent = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (isWebHid ? "WebHID" : "-- Hz");
       const lines = [
         `${s.model} (${s.vidPid || ""})`,
         `Firmware: ${[s.firmwareWired, s.firmwareRf, s.firmwareLed].filter(Boolean).join(" / ") || "Unknown"}`,
         s.usbPolling
           ? `USB: ${s.usbPolling.speed}, Port ${s.usbPolling.port}, bInterval=${s.usbPolling.bInterval} (${s.usbPolling.intervalMs} ms)`
-          : "USB descriptor unavailable",
+          : (isWebHid ? "Transport: Browser WebHID (65-byte vendor feature reports)" : "USB descriptor unavailable"),
         s.usbController ? `Host: ${s.usbController}` : ""
       ].filter(Boolean);
       $("#hwDeviceInfo").textContent = lines.join("\n");
     } else {
-      $("#hwPollingBadge").textContent = "Offline";
+      $("#hwPollingBadge").textContent = isWebHid ? "WebHID" : "Offline";
       $("#hwDeviceInfo").textContent = s.error || "No supported GMMK 3 HE keyboard detected.";
     }
 
@@ -772,6 +792,9 @@
     }
 
     const warns = [];
+    if (isWebHid && s.webHidSupported === false) {
+      warns.push("WebHID requires Chrome, Edge, Brave, or Opera. You can still preview layouts and effects, or grab the Windows exe from GitHub Releases.");
+    }
     if (s.gloriousCoreRunning) warns.push("Close Glorious CORE so it does not conflict with HID writes.");
     if (s.dynamicLightingEnabled) warns.push("Turn off Windows Dynamic Lighting in Personalization settings.");
     if (s.chipsetUsbWarning) warns.push("AMD Chipset USB (DEV_43F7) detected. Move the keyboard to a rear CPU-direct USB port.");
@@ -1410,6 +1433,22 @@
       finally { setBusy(false); }
     };
 
+    $("#btnWebHidConnect").onclick = async () => {
+      if (!webHid) return;
+      try {
+        if (webHid.isConnected()) {
+          await webHid.disconnect();
+          await refreshStatus(false, false);
+          toast("Keyboard disconnected.");
+        } else {
+          const ok = await webHid.connect();
+          if (ok) await syncFromHardware(true);
+        }
+      } catch (err) {
+        toast(err.message || "WebHID connection failed.", "err");
+      }
+    };
+
     $("#btnReadFlash").onclick = () => syncFromHardware(true);
     $("#btnImportCore").onclick = async () => {
       closeMoreMenu();
@@ -1429,7 +1468,11 @@
       } catch (err) { toast(`CORE import failed: ${err.message}`, "err"); }
       finally { setBusy(false); }
     };
-    $("#btnExport").onclick = () => { closeMoreMenu(); window.location.href = "/api/export"; };
+    $("#btnExport").onclick = () => {
+      closeMoreMenu();
+      if (webHid) webHid.exportProfiles();
+      else window.location.href = "/api/export";
+    };
     $("#inputImport").onchange = async (e) => {
       closeMoreMenu();
       const f = e.target.files?.[0];
@@ -1885,29 +1928,54 @@
     };
   }
 
+  function handleLiveEvent(evt) {
+    if (!evt) return;
+    if (evt.type === "travel") {
+      $("#travelFill").style.width = `${evt.percent ?? 0}%`;
+      $("#travelMm").textContent = `${(evt.travelMm ?? 0).toFixed(1)} mm`;
+      $("#travelRaw").textContent = `raw ${evt.rawValue ?? 0} / 40`;
+    } else if (evt.type === "progress") {
+      const pct = evt.progressTotal ? Math.round((evt.progressCurrent / evt.progressTotal) * 100) : 0;
+      $("#progressFill").style.width = `${pct}%`;
+      $("#progressText").textContent = `${evt.message} (${evt.progressCurrent}/${evt.progressTotal})`;
+    } else if (evt.type === "log") {
+      appendLog(evt.message);
+    } else if (evt.type === "profile_changed") {
+      appendLog(`Hardware switched to Profile ${evt.profileIndex + 1} / Layer ${evt.layerIndex + 1}`);
+      refreshStatus(false, true);
+    } else if (evt.type === "raw_polling") {
+      renderPollingStats(evt.pollingStats);
+    } else if (evt.type === "device_changed") {
+      refreshStatus(true, true);
+    }
+  }
+
   function connectEvents() {
+    if (webHid) {
+      webHid.subscribe(handleLiveEvent);
+      return;
+    }
     const es = new EventSource("/api/events");
     es.onmessage = (e) => {
+      try { handleLiveEvent(JSON.parse(e.data)); } catch {}
+    };
+  }
+
+  async function initTransportMode() {
+    const params = new URLSearchParams(window.location.search);
+    const forceWebHid = params.get("mode") === "webhid";
+    const isLocalHost = window.location.hostname === "127.0.0.1" || window.location.hostname === "localhost";
+    if (!forceWebHid && isLocalHost && window.location.protocol === "http:") {
       try {
-        const evt = JSON.parse(e.data);
-        if (evt.type === "travel") {
-          $("#travelFill").style.width = `${evt.percent ?? 0}%`;
-          $("#travelMm").textContent = `${(evt.travelMm ?? 0).toFixed(1)} mm`;
-          $("#travelRaw").textContent = `raw ${evt.rawValue ?? 0} / 40`;
-        } else if (evt.type === "progress") {
-          const pct = evt.progressTotal ? Math.round((evt.progressCurrent / evt.progressTotal) * 100) : 0;
-          $("#progressFill").style.width = `${pct}%`;
-          $("#progressText").textContent = `${evt.message} (${evt.progressCurrent}/${evt.progressTotal})`;
-        } else if (evt.type === "log") {
-          appendLog(evt.message);
-        } else if (evt.type === "profile_changed") {
-          appendLog(`Hardware switched to Profile ${evt.profileIndex + 1} / Layer ${evt.layerIndex + 1}`);
-          refreshStatus(false, true);
-        } else if (evt.type === "raw_polling") {
-          renderPollingStats(evt.pollingStats);
+        const r = await fetch("/api/status?fw=false&flash=false", { cache: "no-store" });
+        const ct = r.headers.get("content-type") || "";
+        if (r.ok && ct.includes("application/json")) {
+          webHid = null;
+          return;
         }
       } catch {}
-    };
+    }
+    webHid = window.GMMK3_WEBHID.create();
   }
 
   async function refreshStatus(queryFw, queryFlash = true) {
@@ -1939,6 +2007,7 @@
   }
 
   async function boot() {
+    await initTransportMode();
     initKeyboardGrid();
     populateKeySelects();
     bindEvents();

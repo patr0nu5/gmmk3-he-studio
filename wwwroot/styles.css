@@ -435,6 +435,8 @@ html, body {
 .card h2 { margin: 0; font-size: 13px; font-weight: 700; }
 
 .hint { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.inline-link { color: var(--accent); text-decoration: none; }
+.inline-link:hover { text-decoration: underline; }
 
 .badge-pill {
   font-size: 11px;

@@ -18,3 +18,5 @@ jobs:
         run: dotnet build Gmmk3HeStudio.csproj -c Release -nologo
       - name: Protocol Tests
         run: dotnet run --project tests/ProtocolTests/ProtocolTests.csproj -c Release -nologo
+      - name: JS Protocol Parity Tests
+        run: node tests/protocol-parity.js

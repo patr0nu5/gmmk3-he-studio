@@ -1,0 +1,710 @@
+(() => {
+  const P = window.GMMK3_PROTOCOL;
+  const STORAGE_KEY = "gmmk3-he-studio-profiles-v1";
+
+  const FEATURE_FILTERS = P.SUPPORTED_DEVICES.map(d => ({
+    vendorId: d.vid,
+    productId: d.pid,
+    usagePage: P.VENDOR_USAGE_PAGE,
+    usage: P.FEATURE_USAGE
+  }));
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  function hasCollection(dev, usagePage, usage) {
+    if (!dev || !Array.isArray(dev.collections)) return false;
+    return dev.collections.some(c => c.usagePage === usagePage && c.usage === usage);
+  }
+
+  function createWebHidBackend() {
+    let featureDev = null;
+    let inputDev = null;
+    let connectedSpec = null;
+    let vizActive = false;
+    let ioChain = Promise.resolve();
+    const listeners = new Set();
+    const recentLogs = [];
+
+    function emit(evt) {
+      const payload = { timestampMs: Date.now(), ...evt };
+      if (payload.type === "log") {
+        recentLogs.push(payload);
+        if (recentLogs.length > 200) recentLogs.shift();
+      }
+      for (const fn of listeners) {
+        try { fn(payload); } catch {}
+      }
+    }
+
+    function log(message) {
+      emit({ type: "log", message });
+    }
+
+    function progress(current, total, message) {
+      emit({ type: "progress", progressCurrent: current, progressTotal: total, message });
+    }
+
+    function enqueueIo(fn) {
+      const run = ioChain.then(fn, fn);
+      ioChain = run.catch(() => {});
+      return run;
+    }
+
+    function loadData() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+            return P.sanitizeStudioData(parsed);
+          }
+        }
+      } catch {}
+      const def = P.createDefaultStudioData();
+      saveData(def);
+      return def;
+    }
+
+    function saveData(data) {
+      const clean = P.sanitizeStudioData(structuredClone(data));
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(clean)); } catch {}
+      return clean;
+    }
+
+    function updateData(mutator) {
+      const data = loadData();
+      mutator(data);
+      return saveData(data);
+    }
+
+    function onInputReport(e) {
+      const view = e.data;
+      const bytes = new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+      const start = bytes.length >= 4 && bytes[0] === 0 && bytes[1] === 5 ? 1 : 0;
+      if (bytes.length >= start + 3 && bytes[start] === 5 && bytes[start + 1] === 27) {
+        const raw = bytes[start + 2];
+        const clamped = Math.min(40, Math.max(0, raw));
+        emit({
+          type: "travel",
+          rawValue: raw,
+          travelMm: Math.round((clamped / 10.0) * 100) / 100,
+          percent: Math.round((clamped / 40.0) * 100)
+        });
+      } else if (bytes.length >= start + 4 && bytes[start] === 5 && bytes[start + 1] === 1) {
+        emit({
+          type: "profile_changed",
+          profileIndex: bytes[start + 2],
+          layerIndex: bytes[start + 3]
+        });
+      }
+    }
+
+    function detachInput() {
+      if (inputDev) {
+        inputDev.removeEventListener("inputreport", onInputReport);
+      }
+    }
+
+    async function ensureOpen(dev) {
+      if (!dev) return false;
+      if (!dev.opened) await dev.open();
+      return dev.opened;
+    }
+
+    async function sendFeatureNoLock(pkt65) {
+      if (!featureDev) throw new Error("Keyboard not connected.");
+      await ensureOpen(featureDev);
+      await featureDev.sendFeatureReport(0, pkt65.subarray(1));
+    }
+
+    async function getFeatureNoLock() {
+      if (!featureDev) throw new Error("Keyboard not connected.");
+      await ensureOpen(featureDev);
+      const view = await featureDev.receiveFeatureReport(0);
+      return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+    }
+
+    async function bindPairedDevices() {
+      if (!("hid" in navigator)) return false;
+      const devs = await navigator.hid.getDevices();
+      let foundFeat = null;
+      let foundSpec = null;
+      for (const d of devs) {
+        const spec = P.findSupportedSpec(d.vendorId, d.productId);
+        if (!spec) continue;
+        if (hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) {
+          foundFeat = d;
+          foundSpec = spec;
+          break;
+        }
+      }
+      if (!foundFeat) {
+        featureDev = null;
+        connectedSpec = null;
+        detachInput();
+        inputDev = null;
+        return false;
+      }
+
+      featureDev = foundFeat;
+      connectedSpec = foundSpec;
+
+      let foundIn = hasCollection(foundFeat, P.VENDOR_USAGE_PAGE, P.INPUT_USAGE) ? foundFeat : null;
+      if (!foundIn) {
+        for (const d of devs) {
+          if (d.vendorId === foundFeat.vendorId && d.productId === foundFeat.productId && hasCollection(d, P.VENDOR_USAGE_PAGE, P.INPUT_USAGE)) {
+            foundIn = d;
+            break;
+          }
+        }
+      }
+      if (foundIn !== inputDev) {
+        detachInput();
+        inputDev = foundIn;
+      }
+      return true;
+    }
+
+    async function requestConnect() {
+      if (!("hid" in navigator)) {
+        throw new Error("WebHID is not supported in this browser. Use Chrome, Edge, Brave, or Opera.");
+      }
+      const picked = await navigator.hid.requestDevice({ filters: FEATURE_FILTERS });
+      if (!picked || picked.length === 0) return false;
+      const dev = picked.find(d => hasCollection(d, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) || picked[0];
+      const spec = P.findSupportedSpec(dev.vendorId, dev.productId);
+      if (!spec) throw new Error("Unsupported HID device selected.");
+      featureDev = dev;
+      connectedSpec = spec;
+      await ensureOpen(featureDev);
+      await bindPairedDevices();
+      log(`WebHID connected: ${spec.name} (${spec.filter})`);
+      return true;
+    }
+
+    async function disconnect() {
+      detachInput();
+      if (inputDev && inputDev !== featureDev && inputDev.opened) {
+        try { await inputDev.close(); } catch {}
+      }
+      if (featureDev && featureDev.opened) {
+        try { await featureDev.close(); } catch {}
+      }
+      featureDev = null;
+      inputDev = null;
+      connectedSpec = null;
+      vizActive = false;
+      log("WebHID disconnected.");
+    }
+
+    async function getStatus(queryFirmware = true, queryFlash = true) {
+      const supported = "hid" in navigator;
+      if (supported && !featureDev) {
+        await bindPairedDevices();
+      }
+      const status = {
+        connected: Boolean(featureDev && connectedSpec),
+        webHidMode: true,
+        webHidSupported: supported,
+        model: connectedSpec ? connectedSpec.name : "GMMK 3 HE Wired ANSI",
+        layout: connectedSpec ? connectedSpec.layout : "100",
+        vidPid: connectedSpec ? connectedSpec.filter : null,
+        hardwareProfileIndex: null,
+        hardwareLayerIndex: null,
+        firmwareWired: null,
+        firmwareRf: null,
+        firmwareLed: null,
+        gloriousCoreRunning: false,
+        gloriousCoreProfilesAvailable: false,
+        dynamicLightingEnabled: false,
+        usbController: "WebHID (Browser)",
+        chipsetUsbWarning: false,
+        usbPolling: null,
+        flashState: null,
+        visualizationActive: vizActive,
+        rawPollingActive: false,
+        error: null
+      };
+
+      if (!supported) {
+        status.error = "WebHID requires Chrome, Edge, Brave, or Opera (or download the Windows desktop exe).";
+        return status;
+      }
+      if (!featureDev || !connectedSpec) {
+        status.error = "Click Connect Keyboard to grant browser access to your GMMK 3 HE.";
+        return status;
+      }
+
+      return enqueueIo(async () => {
+        try {
+          await sendFeatureNoLock(P.buildGetProfileIndex());
+          await sleep(150);
+          const profRes = P.parseProfileIndexResponse(await getFeatureNoLock());
+          status.hardwareProfileIndex = profRes.profileIndex;
+          status.hardwareLayerIndex = profRes.layerIndex;
+
+          if (queryFirmware) {
+            await sendFeatureNoLock(P.buildGetFwVersion(240));
+            await sleep(150);
+            status.firmwareWired = P.parseFwVersionResponse(await getFeatureNoLock());
+
+            await sendFeatureNoLock(P.buildGetFwVersion(128));
+            await sleep(150);
+            status.firmwareRf = P.parseFwVersionResponse(await getFeatureNoLock());
+
+            await sendFeatureNoLock(P.buildGetFwVersion(174));
+            await sleep(150);
+            status.firmwareLed = P.parseFwVersionResponse(await getFeatureNoLock());
+          }
+
+          if (queryFlash) {
+            const flash = {
+              profileIndex: profRes.profileIndex,
+              layerIndex: profRes.layerIndex,
+              actuationModeCode: null,
+              actuationModeName: null,
+              baseLighting: null,
+              sideLighting: null,
+              usbPollingRateHz: null,
+              perKeyActuationReadable: false,
+              perKeyLightingReadable: false,
+              syncedAtMs: Date.now()
+            };
+
+            try {
+              await sendFeatureNoLock(P.buildGetBaseLighting(0x87));
+              await sleep(150);
+              flash.baseLighting = P.parseBaseLightingResponse(0x87, await getFeatureNoLock());
+            } catch (ex) {
+              log(`Flash read 0x87 (Base LED) skipped: ${ex.message}`);
+            }
+
+            try {
+              await sendFeatureNoLock(P.buildGetBaseLighting(0x88));
+              await sleep(150);
+              flash.sideLighting = P.parseBaseLightingResponse(0x88, await getFeatureNoLock());
+            } catch (ex) {
+              log(`Flash read 0x88 (Side LED) skipped: ${ex.message}`);
+            }
+
+            try {
+              await sendFeatureNoLock(P.buildGetActuationMode());
+              await sleep(150);
+              const mode = P.parseActuationModeResponse(await getFeatureNoLock());
+              if (mode) {
+                flash.actuationModeCode = mode.modeCode;
+                flash.actuationModeName = mode.modeName;
+              }
+            } catch (ex) {
+              log(`Flash read 0x9D (Actuation Mode) skipped: ${ex.message}`);
+            }
+
+            status.flashState = flash;
+          }
+        } catch (ex) {
+          status.error = ex.message || String(ex);
+          log(`Status read error: ${status.error}`);
+        }
+        return status;
+      });
+    }
+
+    async function executeBatch(operationName, steps, initialDelayMs = 0) {
+      const result = { success: false, packetsSent: 0, message: "", logs: [] };
+      if (!featureDev) {
+        result.message = "Keyboard not connected. Click Connect Keyboard first.";
+        return result;
+      }
+
+      return enqueueIo(async () => {
+        try {
+          const resumeViz = vizActive;
+          if (resumeViz) {
+            detachInput();
+            await sendFeatureNoLock(P.buildVisualization(false));
+            vizActive = false;
+            await sleep(150);
+          }
+
+          if (initialDelayMs > 0) await sleep(initialDelayMs);
+
+          const total = steps.length;
+          for (let i = 0; i < total; i++) {
+            const [pkt, delayMs, label] = steps[i];
+            await sendFeatureNoLock(pkt);
+            result.packetsSent++;
+            const line = `[${i + 1}/${total}] OK ${label} (cmd=0x${pkt[1].toString(16).toUpperCase().padStart(2, "0")})`;
+            result.logs.push(line);
+            log(line);
+            progress(i + 1, total, `${operationName}: ${label}`);
+            if (delayMs > 0) await sleep(delayMs);
+          }
+
+          result.success = true;
+          result.message = `${operationName}: sent ${result.packetsSent} packet(s).`;
+          progress(total, total, result.message);
+
+          if (resumeViz && featureDev) {
+            await sendFeatureNoLock(P.buildVisualization(true));
+            await sleep(150);
+            vizActive = true;
+            if (inputDev) {
+              await ensureOpen(inputDev);
+              inputDev.addEventListener("inputreport", onInputReport);
+            }
+          }
+        } catch (ex) {
+          result.success = false;
+          result.message = `${operationName} failed: ${ex.message || ex}`;
+          result.logs.push(`ERROR: ${ex.message || ex}`);
+          log(result.message);
+        }
+        return result;
+      });
+    }
+
+    async function setVisualization(enabled) {
+      if (!featureDev) {
+        return { success: false, packetsSent: 0, message: "Keyboard not connected.", logs: [] };
+      }
+
+      if (enabled && !inputDev && "hid" in navigator) {
+        await bindPairedDevices();
+        if (!inputDev && connectedSpec) {
+          try {
+            const picked = await navigator.hid.requestDevice({
+              filters: [{
+                vendorId: connectedSpec.vid,
+                productId: connectedSpec.pid,
+                usagePage: P.VENDOR_USAGE_PAGE,
+                usage: P.INPUT_USAGE
+              }]
+            });
+            if (picked && picked.length > 0) {
+              inputDev = picked[0];
+            }
+          } catch {}
+        }
+      }
+
+      return enqueueIo(async () => {
+        try {
+          if (!enabled) detachInput();
+          await sendFeatureNoLock(P.buildVisualization(enabled));
+          await sleep(150);
+          vizActive = enabled;
+          if (enabled && inputDev) {
+            await ensureOpen(inputDev);
+            inputDev.addEventListener("inputreport", onInputReport);
+          }
+          const msg = enabled
+            ? (inputDev ? "Live travel sensor enabled." : "Travel enabled on board, but input stream permission was not granted.")
+            : "Live travel sensor disabled.";
+          log(msg);
+          return { success: true, packetsSent: 1, message: msg, logs: [] };
+        } catch (ex) {
+          const msg = `Visualization toggle failed: ${ex.message || ex}`;
+          log(msg);
+          return { success: false, packetsSent: 0, message: msg, logs: [] };
+        }
+      });
+    }
+
+    function exportProfiles() {
+      const data = loadData();
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "gmmk3-he-studio-profiles.json";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function importProfiles(parsed) {
+      if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0 || parsed.profiles.length > 3) {
+        throw new Error("Invalid profile JSON: expected 1 to 3 Studio profiles (CORE import requires desktop app).");
+      }
+      return saveData(parsed);
+    }
+
+    async function handleRequest(method, path, body) {
+      const url = new URL(path, "http://local");
+      const route = url.pathname;
+
+      if (method === "GET" && route === "/api/status") {
+        const fw = url.searchParams.get("fw") !== "false";
+        const flash = url.searchParams.get("flash") !== "false";
+        return getStatus(fw, flash);
+      }
+
+      if (method === "POST" && route === "/api/hardware/sync") {
+        const status = await getStatus(true, true);
+        if (!status.connected || !status.flashState) {
+          return {
+            success: false,
+            message: status.error || "Keyboard not connected; showing saved browser profile.",
+            status,
+            data: loadData()
+          };
+        }
+        const flash = status.flashState;
+        const updated = updateData(data => {
+          const p = Math.min(2, Math.max(0, flash.profileIndex ?? data.activeProfileIndex));
+          const l = Math.min(2, Math.max(0, flash.layerIndex ?? data.profiles[p].activeLayerIndex));
+          data.activeProfileIndex = p;
+          data.profiles[p].activeLayerIndex = l;
+          if (flash.baseLighting) {
+            data.profiles[p].baseLighting = { ...flash.baseLighting };
+          }
+        });
+        const parts = [`Slot P${(flash.profileIndex ?? 0) + 1}/L${(flash.layerIndex ?? 0) + 1}`];
+        if (flash.actuationModeName) parts.push(`Actuation=${flash.actuationModeName}`);
+        if (flash.baseLighting) parts.push(`LED=${flash.baseLighting.effect} ${flash.baseLighting.color} (${flash.baseLighting.brightness}%)`);
+        const summary = `Synced from onboard flash: ${parts.join(", ")}.`;
+        log(summary);
+        return { success: true, message: summary, status, data: updated };
+      }
+
+      if (method === "GET" && route === "/api/profiles") return loadData();
+      if (method === "PUT" && route === "/api/profiles") return saveData(body);
+      if (method === "POST" && route === "/api/import") return importProfiles(body);
+      if (method === "GET" && route === "/api/logs") return [...recentLogs];
+      if (method === "GET" && route === "/api/polling") {
+        return { active: false, totalEvents: 0, filteredEvents: 0, minDeltaMs: null, p5DeltaMs: null, peakHz: null, estimatedRateHz: null, buckets: {}, recentDeltasMs: [] };
+      }
+
+      if (method === "POST" && route === "/api/profile/activate") {
+        const p = Math.min(2, Math.max(0, body.profileIndex ?? 0));
+        const l = Math.min(2, Math.max(0, body.layerIndex ?? 0));
+        const res = await executeBatch("Switch Profile/Layer", [
+          [P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]
+        ]);
+        if (res.success) {
+          updateData(d => { d.activeProfileIndex = p; d.profiles[p].activeLayerIndex = l; });
+        }
+        return res;
+      }
+
+      if (method === "POST" && route === "/api/apply/actuation") {
+        const data = saveData(body);
+        const p = data.activeProfileIndex;
+        const prof = data.profiles[p];
+        const l = prof.activeLayerIndex;
+        const act = prof.layers[l].actuation;
+        const layout = connectedSpec ? connectedSpec.layout : "100";
+        const keyMap = P.getPhysicalKeyMap(layout);
+
+        const steps = [
+          [P.buildSetCustomActuationMode(), P.DEFAULT_DELAY_MS, "Set Custom Actuation Mode (0x1D)"],
+          [P.buildActuationReport(p, l, false, 0, act.global.pressMm, act.global.rapidTrigger, act.global.rtPressMm, act.global.rtReleaseMm, act.deadzoneMm),
+            P.DEFAULT_DELAY_MS, `Global Actuation ${act.global.pressMm.toFixed(1)}mm RT=${act.global.rapidTrigger ? "ON" : "OFF"}`]
+        ];
+        for (const k of act.perKey) {
+          if (!Object.prototype.hasOwnProperty.call(keyMap, k.key)) continue;
+          const phys = keyMap[k.key];
+          steps.push([
+            P.buildActuationReport(p, l, true, phys, k.pressMm, k.rapidTrigger, k.rtPressMm, k.rtReleaseMm, null),
+            P.DEFAULT_DELAY_MS,
+            `Per-Key ${k.key} (#${phys}) ${k.pressMm.toFixed(1)}mm RT=${k.rapidTrigger ? `${k.rtPressMm.toFixed(1)}/${k.rtReleaseMm.toFixed(1)}` : "OFF"}`
+          ]);
+        }
+        return executeBatch("Flash Actuation", steps);
+      }
+
+      if (method === "POST" && route === "/api/apply/lighting") {
+        const data = saveData(body);
+        const p = data.activeProfileIndex;
+        const prof = data.profiles[p];
+        const doBase = url.searchParams.get("perKeyOnly") !== "true";
+        const doPerKey = url.searchParams.get("baseOnly") !== "true";
+        const layout = connectedSpec ? connectedSpec.layout : "100";
+        const steps = [];
+
+        if (doBase) {
+          const { mainLed, sideLed } = P.buildBaseLightingReports(prof.baseLighting);
+          steps.push([mainLed, P.DEFAULT_DELAY_MS, `Base Lighting (${prof.baseLighting.effect} ${prof.baseLighting.color})`]);
+          steps.push([sideLed, P.DEFAULT_DELAY_MS, `Side LED Sync (${prof.baseLighting.effect} ${prof.baseLighting.color})`]);
+        }
+        if (doPerKey) {
+          const { colorPages, modePages } = P.buildPerKeyLightingReports(prof.perKeyLighting, layout);
+          for (let i = 0; i < colorPages.length; i++) {
+            steps.push([colorPages[i], P.PER_KEY_COLOR_DELAY_MS, `Per-Key Color Page ${i + 1}/9`]);
+          }
+          for (let i = 0; i < modePages.length; i++) {
+            steps.push([modePages[i], P.PER_KEY_MODE_DELAY_MS, `Per-Key Mode Page ${i + 1}/3`]);
+          }
+        }
+        const initDelay = doPerKey && !doBase ? P.PER_KEY_INITIAL_DELAY_MS : 0;
+        return executeBatch("Flash Lighting", steps, initDelay);
+      }
+
+      if (method === "POST" && route === "/api/apply/keybindings") {
+        const data = saveData(body);
+        const p = data.activeProfileIndex;
+        const prof = data.profiles[p];
+        const l = prof.activeLayerIndex;
+        const kb = prof.layers[l].keybindings;
+        const layout = connectedSpec ? connectedSpec.layout : "100";
+        const keyMap = P.getPhysicalKeyMap(layout);
+        const zero4 = new Uint8Array(4);
+        const steps = [];
+
+        for (const r of kb.remaps) {
+          if (!Object.prototype.hasOwnProperty.call(keyMap, r.sourceKey)) continue;
+          const phys = keyMap[r.sourceKey];
+          steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(r.targetKey, r.modifier1, r.modifier2), 0), P.DEFAULT_DELAY_MS, `Remap ${r.sourceKey} -> ${r.targetKey}`]);
+        }
+        for (const mt of kb.modTaps) {
+          if (!Object.prototype.hasOwnProperty.call(keyMap, mt.triggerKey)) continue;
+          const phys = keyMap[mt.triggerKey];
+          steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(mt.holdKey || mt.triggerKey), 0), P.COMPLEX_KEYSTROKE_DELAY_MS, `Mod-Tap ${mt.triggerKey} hold=${mt.holdKey}`]);
+          steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(mt.tapKey), 1), P.COMPLEX_KEYSTROKE_DELAY_MS, `Mod-Tap ${mt.triggerKey} tap=${mt.tapKey}`]);
+          steps.push([P.buildSetKeystroke(p, l, phys, zero4, 2), P.COMPLEX_KEYSTROKE_DELAY_MS, `Mod-Tap ${mt.triggerKey} slot2`]);
+          steps.push([P.buildSetKeystroke(p, l, phys, zero4, 3), P.COMPLEX_KEYSTROKE_DELAY_MS, `Mod-Tap ${mt.triggerKey} slot3`]);
+          steps.push([P.buildModTapMagnetism(p, l, phys, mt.holdTimeoutMs), P.DEFAULT_DELAY_MS, `Mod-Tap ${mt.triggerKey} enable (${mt.holdTimeoutMs}ms)`]);
+        }
+        for (const tg of kb.toggles) {
+          if (!Object.prototype.hasOwnProperty.call(keyMap, tg.triggerKey)) continue;
+          const phys = keyMap[tg.triggerKey];
+          steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(tg.toggleKey), 0), P.COMPLEX_KEYSTROKE_DELAY_MS, `Toggle ${tg.triggerKey} action=${tg.toggleKey}`]);
+          steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(tg.triggerKey), 1), P.COMPLEX_KEYSTROKE_DELAY_MS, `Toggle ${tg.triggerKey} base`]);
+          steps.push([P.buildSetKeystroke(p, l, phys, zero4, 2), P.COMPLEX_KEYSTROKE_DELAY_MS, `Toggle ${tg.triggerKey} slot2`]);
+          steps.push([P.buildSetKeystroke(p, l, phys, zero4, 3), P.COMPLEX_KEYSTROKE_DELAY_MS, `Toggle ${tg.triggerKey} slot3`]);
+          steps.push([P.buildToggleMagnetism(p, l, phys, tg.toggleType), P.DEFAULT_DELAY_MS, `Toggle ${tg.triggerKey} enable`]);
+        }
+        for (const dks of kb.dks) {
+          if (!Object.prototype.hasOwnProperty.call(keyMap, dks.triggerKey)) continue;
+          const phys = keyMap[dks.triggerKey];
+          const points = [
+            [0, dks.stageOnePress, "Stage1Press"],
+            [1, dks.stageTwoPress, "Stage2Press"],
+            [2, dks.stageTwoRelease, "Stage2Release"],
+            [3, dks.stageOneRelease, "Stage1Release"]
+          ];
+          for (const [sub, act, name] of points) {
+            if (act && act.key) {
+              steps.push([P.buildSetKeystroke(p, l, phys, P.encodeDeviceKeyCode(act.key), sub), P.DKS_KEYSTROKE_DELAY_MS, `DKS ${dks.triggerKey} ${name}=${act.key}`]);
+            }
+          }
+          steps.push([P.buildDksMagnetism(p, l, phys, dks), P.DEFAULT_DELAY_MS, `DKS ${dks.triggerKey} enable (stage1=${Number(dks.stageOneMm).toFixed(1)}mm)`]);
+        }
+        if (steps.length === 0) {
+          return { success: true, packetsSent: 0, message: "No custom keybindings configured on this layer.", logs: [] };
+        }
+        return executeBatch("Flash Keybindings", steps);
+      }
+
+      if (method === "POST" && route === "/api/keybindings/clear") {
+        const layout = connectedSpec ? connectedSpec.layout : "100";
+        const keyMap = P.getPhysicalKeyMap(layout);
+        if (!Object.prototype.hasOwnProperty.call(keyMap, body.key)) {
+          throw new Error(`Unknown key for active layout: ${body.key}`);
+        }
+        const phys = keyMap[body.key];
+        const p = Math.min(2, Math.max(0, body.profileIndex ?? 0));
+        const l = Math.min(2, Math.max(0, body.layerIndex ?? 0));
+        const zero4 = new Uint8Array(4);
+        const def4 = Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, body.key) ? P.encodeDeviceKeyCode(body.key) : zero4;
+        const res = await executeBatch(`Reset ${body.key} Binding`, [
+          [P.buildSetKeystroke(p, l, phys, def4, 0), P.COMPLEX_KEYSTROKE_DELAY_MS, `Restore ${body.key} default`],
+          [P.buildSetKeystroke(p, l, phys, zero4, 1), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot1`],
+          [P.buildSetKeystroke(p, l, phys, zero4, 2), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot2`],
+          [P.buildSetKeystroke(p, l, phys, zero4, 3), P.COMPLEX_KEYSTROKE_DELAY_MS, `Clear ${body.key} slot3`],
+          [P.buildClearHeKey(p, l, phys), P.DEFAULT_DELAY_MS, `Clear HE mode on ${body.key}`]
+        ]);
+        if (res.success) {
+          updateData(d => {
+            const kb = d.profiles[p].layers[l].keybindings;
+            kb.remaps = kb.remaps.filter(x => x.sourceKey !== body.key);
+            kb.modTaps = kb.modTaps.filter(x => x.triggerKey !== body.key);
+            kb.toggles = kb.toggles.filter(x => x.triggerKey !== body.key);
+            kb.dks = kb.dks.filter(x => x.triggerKey !== body.key);
+          });
+        }
+        return res;
+      }
+
+      if (method === "POST" && route === "/api/apply/performance") {
+        const p = Math.min(2, Math.max(0, body.profileIndex ?? 0));
+        const l = Math.min(2, Math.max(0, body.layerIndex ?? 0));
+        const steps = [];
+        if (body.applyDebounce) {
+          steps.push([P.buildDebounce(body.debounceMs), P.DEFAULT_DELAY_MS, `Set Debounce ${body.debounceMs}ms (0x11)`]);
+        }
+        if (body.applyPollingRate) {
+          steps.push([P.buildPollingRate(p, body.pollingRateHz), P.DEFAULT_DELAY_MS, `Set Polling Rate ${body.pollingRateHz}Hz (0x04)`]);
+        }
+        if (steps.length === 0) return { success: true, packetsSent: 0, message: "Nothing selected to apply.", logs: [] };
+        const res = await executeBatch("Apply Performance", steps);
+        if (res.success) {
+          updateData(d => {
+            if (body.applyPollingRate) d.profiles[p].layers[l].pollingRateHz = body.pollingRateHz;
+            if (body.applyDebounce) d.profiles[p].layers[l].debounceMs = Math.min(20, Math.max(0, body.debounceMs));
+          });
+        }
+        return res;
+      }
+
+      if (method === "POST" && route.startsWith("/api/calibration/")) {
+        const stage = Number(route.split("/").pop());
+        if (stage !== 1 && stage !== 3 && stage !== 4) {
+          throw new Error("Use stage 1, 3, or 4.");
+        }
+        const steps = stage === 1
+          ? [
+              [P.buildCalibration(1), 2500, "Calibration Stage 1 (resting start, keep hands off keys)"],
+              [P.buildCalibration(2), P.DEFAULT_DELAY_MS, "Calibration Stage 2 (resting complete)"]
+            ]
+          : stage === 3
+            ? [[P.buildCalibration(3), P.DEFAULT_DELAY_MS, "Calibration Stage 3 (press every key all the way down)"]]
+            : [[P.buildCalibration(4), P.DEFAULT_DELAY_MS, "Calibration Stage 4 (save calibration)"]];
+        return executeBatch(`Switch Calibration Stage ${stage}`, steps);
+      }
+
+      if (method === "POST" && route === "/api/visualization") {
+        return setVisualization(Boolean(body.enabled));
+      }
+
+      throw new Error(`Endpoint not available in WebHID mode: ${method} ${route}`);
+    }
+
+    if ("hid" in navigator) {
+      navigator.hid.addEventListener("disconnect", (e) => {
+        if (e.device === featureDev || e.device === inputDev) {
+          detachInput();
+          if (e.device === featureDev) {
+            featureDev = null;
+            connectedSpec = null;
+            vizActive = false;
+          }
+          if (e.device === inputDev) inputDev = null;
+          log("USB keyboard disconnected.");
+          emit({ type: "device_changed" });
+        }
+      });
+      navigator.hid.addEventListener("connect", async () => {
+        if (!featureDev && await bindPairedDevices()) {
+          log(`WebHID reconnected: ${connectedSpec.name}`);
+          emit({ type: "device_changed" });
+        }
+      });
+    }
+
+    return {
+      get: (path) => handleRequest("GET", path),
+      send: (method, path, body) => handleRequest(method, path, body),
+      connect: requestConnect,
+      disconnect,
+      exportProfiles,
+      subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+      isConnected: () => Boolean(featureDev && connectedSpec)
+    };
+  }
+
+  window.GMMK3_WEBHID = { create: createWebHidBackend };
+})();

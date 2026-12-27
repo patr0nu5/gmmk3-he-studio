@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>GMMK 3 HE Studio</title>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <header class="topbar">
@@ -33,6 +33,7 @@
     </div>
 
     <div class="top-actions">
+      <button class="btn btn-primary btn-sm" id="btnWebHidConnect" hidden>Connect Keyboard</button>
       <button class="btn btn-ghost btn-sm" id="btnReadFlash" title="Sync active slot, lighting, mode, and polling rate from keyboard flash">Read Flash</button>
       <div class="menu-wrap">
         <button class="btn btn-ghost btn-sm" id="btnMoreMenu" aria-haspopup="true" aria-expanded="false">Tools &#9662;</button>
@@ -381,7 +382,7 @@
           <div class="hw-info-grid mono" id="hwDeviceInfo">Probing USB...</div>
         </div>
 
-        <div class="card">
+        <div class="card" id="cardRawPolling">
           <div class="card-head">
             <h2>Raw Polling Test</h2>
             <div class="head-right">
@@ -398,6 +399,14 @@
             <div class="stat-box"><span class="stat-lbl">Events</span><strong class="mono" id="pollCount">0</strong></div>
           </div>
           <div class="poll-buckets mono" id="pollBuckets"></div>
+        </div>
+
+        <div class="card" id="cardWebHidDesktopNote" hidden>
+          <div class="card-head">
+            <h2>Desktop Extras</h2>
+            <span class="mono badge-pill">Windows</span>
+          </div>
+          <p class="hint">Win32 WM_INPUT 8000 Hz polling meter, USB bInterval probe, and 1-click Glorious CORE import are available in the standalone Windows exe on <a class="inline-link" href="https://github.com/patr0nu5/gmmk3-he-studio/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
         </div>
 
         <div class="card">
@@ -462,7 +471,9 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="/keyboard-layout.js"></script>
-  <script src="/app.js"></script>
+  <script src="keyboard-layout.js"></script>
+  <script src="protocol.js"></script>
+  <script src="webhid-backend.js"></script>
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,0 +1,187 @@
+const P = require("../wwwroot/protocol.js");
+
+let passed = 0;
+let failed = 0;
+
+function assertEq(expected, actual, name) {
+  if (expected === actual) {
+    passed++;
+  } else {
+    failed++;
+    console.error(`FAIL [${name}]: expected=${expected}, actual=${actual}`);
+  }
+}
+
+{
+  const p = P.buildSetCustomActuationMode();
+  assertEq(65, p.length, "0x1D len");
+  assertEq(0, p[0], "0x1D reportId");
+  assertEq(29, p[1], "0x1D op");
+  assertEq(3, p[2], "0x1D mode");
+  assertEq(0xDF, p[8], "0x1D checksum");
+}
+
+{
+  const p = P.buildActuationReport(0, 0, false, 0, 2.0, false, 0.2, 0.3, 3.7);
+  assertEq(65, p.length, "Global 0x1A len");
+  assertEq(26, p[1], "Global op");
+  assertEq(0, p[2], "Global packed P0/L0");
+  assertEq(0, p[4], "Global RT off");
+  assertEq(19, p[5], "Global 2.0mm travel=19");
+  assertEq(1, p[6], "Global flag=1");
+  assertEq(0, p[7], "Global key=0");
+  assertEq(0xD1, p[8], "Global checksum");
+  assertEq(19, p[9], "Global travel echo=19");
+  assertEq(36, p[26], "Global deadzone 3.7mm=36");
+}
+
+{
+  const p = P.buildActuationReport(0, 0, true, P.PHYSICAL_KEY_MAP_100.KeyW, 0.7, true, 0.1, 0.3, null);
+  assertEq(128, p[4], "KeyW RT on=128");
+  assertEq(6, p[5], "KeyW 0.7mm=6");
+  assertEq(0, p[6], "KeyW perKey flag=0");
+  assertEq(14, p[7], "KeyW phys=14");
+  assertEq(0x51, p[8], "KeyW checksum");
+  assertEq(6, p[9], "KeyW travel echo=6");
+  assertEq(1, p[10], "KeyW rtPress 0.1mm=1");
+  assertEq(2, p[11], "KeyW rtRelease 0.3mm=2");
+  assertEq(40, p[26], "KeyW default deadzone=40");
+}
+
+{
+  const { mainLed, sideLed } = P.buildBaseLightingReports({
+    effect: "NormallyOn",
+    multicolor: false,
+    color: "#FFFFFF",
+    brightness: 80,
+    speed: 50
+  });
+  assertEq(65, mainLed.length, "Base main len");
+  assertEq(7, mainLed[1], "Base main op=7");
+  assertEq(7, mainLed[2], "Base NormallyOn eff=7");
+  assertEq(10, mainLed[3], "Base speed 50%=10");
+  assertEq(16, mainLed[4], "Base bri 80%=16");
+  assertEq(9, mainLed[5], "Base Customize=9");
+  assertEq(255, mainLed[6], "Base R=255");
+  assertEq(255, mainLed[7], "Base G=255");
+  assertEq(255, mainLed[8], "Base B=255");
+  assertEq(P.calculateChecksum(mainLed, 1, 8), mainLed[9], "Base main chk at [9]");
+  assertEq(8, sideLed[1], "Base side op=8");
+  assertEq(P.calculateChecksum(sideLed, 1, 8), sideLed[9], "Base side chk at [9]");
+
+  const maxBri = P.buildBaseLightingReports({ effect: "NormallyOn", multicolor: false, color: "#FFFFFF", brightness: 100, speed: 50 });
+  assertEq(19, maxBri.mainLed[4], "100% brightness caps to firmware level 19");
+  assertEq(19, maxBri.sideLed[4], "100% side brightness caps to firmware level 19");
+}
+
+for (let id = 0; id <= 18; id++) {
+  const name = P.REVERSE_EFFECT_MAP[id];
+  const built = P.buildBaseLightingReports({ effect: name, multicolor: false, color: "#123456", brightness: 100, speed: 50 });
+  assertEq(id, built.mainLed[2], `Effect ${name} id=${id}`);
+  const resp64 = new Uint8Array([0x87, id, built.mainLed[3], built.mainLed[4], built.mainLed[5], 0x12, 0x34, 0x56, 0x00]);
+  const parsed64 = P.parseBaseLightingResponse(0x87, resp64);
+  assertEq(name, parsed64.effect, `WebHID 64B parse ${name}`);
+  assertEq(100, parsed64.brightness, `WebHID 64B bri=100 ${name}`);
+  const resp65 = new Uint8Array([0x00, 0x87, id, built.mainLed[3], 20, built.mainLed[5], 0x12, 0x34, 0x56, 0x00]);
+  const parsed65 = P.parseBaseLightingResponse(0x87, resp65);
+  assertEq(100, parsed65.brightness, `Win32 65B legacy level 20 maps to 100 ${name}`);
+}
+
+{
+  const { colorPages, modePages } = P.buildPerKeyLightingReports({
+    brightness: 100,
+    keys: [
+      { key: "KeyW", color: "#112233", breathing: false },
+      { key: "Badge", color: "#4F036A", breathing: true }
+    ]
+  }, "100");
+  assertEq(9, colorPages.length, "PerKey 9 color pages");
+  assertEq(3, modePages.length, "PerKey 3 mode pages");
+  assertEq(0x11, colorPages[0][9 + 42], "100% KeyW R");
+  assertEq(0x22, colorPages[0][9 + 43], "100% KeyW G");
+  assertEq(0x33, colorPages[0][9 + 44], "100% KeyW B");
+  assertEq(1, modePages[0][9 + 14], "100% KeyW static mode=1");
+  assertEq(0x4F, colorPages[5][9 + 26], "100% Badge slot 102 R");
+  assertEq(0x03, colorPages[5][9 + 27], "100% Badge slot 102 G");
+  assertEq(0x6A, colorPages[5][9 + 28], "100% Badge slot 102 B");
+  assertEq(2, modePages[1][9 + 46], "100% Badge breathing mode=2");
+
+  const b75 = P.buildPerKeyLightingReports({ brightness: 100, keys: [{ key: "Badge", color: "#AA5500", breathing: false }] }, "75");
+  assertEq(0xAA, b75.colorPages[4][9 + 28], "75% Badge slot 84 R");
+  assertEq(1, b75.modePages[1][9 + 28], "75% Badge mode");
+
+  const b65 = P.buildPerKeyLightingReports({ brightness: 100, keys: [{ key: "Badge", color: "#00BBCC", breathing: false }] }, "65");
+  assertEq(0xBB, b65.colorPages[4][9 + 35], "65% Badge slot 86 G");
+  assertEq(1, b65.modePages[1][9 + 30], "65% Badge mode");
+}
+
+{
+  const c1 = P.buildCalibration(1);
+  const c2 = P.buildCalibration(2);
+  const c3 = P.buildCalibration(3);
+  const c4 = P.buildCalibration(4);
+  assertEq(28, c1[1], "Cal1 op=28"); assertEq(1, c1[2], "Cal1 val=1");
+  assertEq(28, c2[1], "Cal2 op=28"); assertEq(0, c2[2], "Cal2 val=0");
+  assertEq(30, c3[1], "Cal3 op=30"); assertEq(1, c3[2], "Cal3 val=1");
+  assertEq(30, c4[1], "Cal4 op=30"); assertEq(0, c4[2], "Cal4 val=0");
+}
+
+{
+  const code4 = P.encodeDeviceKeyCode("KeyC", "ControlLeft");
+  assertEq(0, code4[0], "Remap b0");
+  assertEq(224, code4[1], "Remap mod=LCtrl");
+  assertEq(6, code4[2], "Remap key=KeyC");
+  assertEq(0, code4[3], "Remap b3");
+
+  const ks = P.buildSetKeystroke(0, 1, 9, code4, 0);
+  assertEq(19, ks[1], "Keystroke op=19");
+  assertEq(9, ks[3], "Keystroke phys=9");
+  assertEq(1, ks[4], "Keystroke layer=1");
+  assertEq(224, ks[10], "Keystroke payload mod");
+
+  const mt = P.buildModTapMagnetism(0, 0, 3, 200);
+  assertEq(3, mt[4], "ModTap mode=3");
+  assertEq(20, mt[17], "ModTap 200ms=20");
+
+  const tg = P.buildToggleMagnetism(0, 0, 4, 1);
+  assertEq(5, tg[4], "Toggle mode=5");
+
+  const dks = P.buildDksMagnetism(0, 0, 14, {
+    triggerKey: "KeyW",
+    stageOneMm: 1.0,
+    stageOnePress: { key: "KeyW", continuous: true },
+    stageTwoPress: { key: "ShiftLeft", continuous: false }
+  });
+  assertEq(2, dks[4], "DKS mode=2");
+  assertEq(9, dks[12], "DKS stage1 1.0mm=9");
+  assertEq(2, dks[13], "DKS s1p continuous=2");
+  assertEq(4, dks[14], "DKS s2p tap=1<<2=4");
+}
+
+{
+  const p65 = P.parseProfileIndexResponse(new Uint8Array([0x00, 0x85, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x77]));
+  assertEq(1, p65.profileIndex, "Parse 65B profile=1");
+  assertEq(2, p65.layerIndex, "Parse 65B layer=2");
+
+  const p64 = P.parseProfileIndexResponse(new Uint8Array([0x85, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x77]));
+  assertEq(2, p64.profileIndex, "Parse 64B profile=2");
+  assertEq(1, p64.layerIndex, "Parse 64B layer=1");
+
+  assertEq("KBv103", P.parseFwVersionResponse(new Uint8Array([0x00, 0xF0, 0x03, 0x01])), "Parse 65B KBv103");
+  assertEq("KBv103", P.parseFwVersionResponse(new Uint8Array([0xF0, 0x03, 0x01])), "Parse 64B KBv103");
+  assertEq("LEDv102", P.parseFwVersionResponse(new Uint8Array([0xAE, 0x02, 0x01])), "Parse 64B LEDv102");
+
+  const am64 = P.parseActuationModeResponse(new Uint8Array([0x9D, 0x03, 0, 0, 0, 0, 0, 0x5F]));
+  assertEq(3, am64.modeCode, "Parse 64B ActuationMode=3");
+  assertEq("Custom", am64.modeName, "Parse 64B ActuationMode=Custom");
+}
+
+{
+  assertEq(18, P.SUPPORTED_DEVICES.length, "18 supported VID:PIDs");
+  assertEq(104, Object.keys(P.PHYSICAL_KEY_MAP_100).length, "100% 104 keys");
+  assertEq(80, Object.keys(P.PHYSICAL_KEY_MAP_75).length, "75% 80 keys");
+  assertEq(65, Object.keys(P.PHYSICAL_KEY_MAP_65).length, "65% 65 keys");
+}
+
+console.log(`ProtocolParityJS: ${passed} passed, ${failed} failed.`);
+process.exit(failed === 0 ? 0 : 1);

@@ -1,8 +1,14 @@
 # gmmk3-he-studio
 
-Web UI and native Windows HID tool for Glorious GMMK 3 HE and PRO HE Wired ANSI keyboards (100%, 75%, and 65%).
+WebHID configurator and native Windows HID tool for Glorious GMMK 3 HE and PRO HE Wired ANSI keyboards (100%, 75%, and 65%).
 
-I wrote this because Glorious CORE is genuinely awful spaghetti code. On my board it refused to save lighting, kept snapping back to Glorious Mode, froze the whole keyboard whenever I hit reset, and even sends 64-byte buffers on Windows where the HID feature report is 65 bytes (so switch calibration just fails). Got sick of fighting an Electron tray app that silently drops writes and made a small local .NET tool instead.
+**Use it in Chrome/Edge with no install:** https://patr0nu5.github.io/gmmk3-he-studio/
+
+I wrote this because Glorious CORE is genuinely awful spaghetti code. On my board it refused to save lighting, kept snapping back to Glorious Mode, froze the whole keyboard whenever I hit reset, and even sends 64-byte buffers on Windows where the HID feature report is 65 bytes (so switch calibration just fails). Got sick of fighting an Electron tray app that silently drops writes and built a small .NET tool + WebHID frontend instead.
+
+![Actuation and Rapid Trigger](assets/actuation.png)
+
+![Live RGB Lighting Preview](assets/lighting.png)
 
 ## What works
 
@@ -30,8 +36,15 @@ Wired ANSI models are mapped and auto-detected on connect (no wireless/BT or ISO
 
 Close Glorious CORE completely (check the system tray) and turn off Windows Dynamic Lighting (`Settings -> Personalization -> Dynamic Lighting`), otherwise Windows fights the keyboard for RGB control.
 
-**From GitHub Releases (no .NET install needed):**
-Grab the zip from Releases, extract it, and run `Gmmk3HeStudio.exe`. It serves the UI locally at `http://127.0.0.1:48271`. Since the binary isn't code-signed, Windows SmartScreen will complain the first time (`More info -> Run anyway`). You can check the zip against `SHA256SUMS.txt` or just compile it yourself.
+**In the browser (WebHID, no install - Windows, Linux, macOS):**
+Open https://patr0nu5.github.io/gmmk3-he-studio/ in Chrome, Edge, Brave, or Opera and click `Connect Keyboard`. Everything runs locally in your browser (profiles save to `localStorage`, and export/import JSON works as usual). On Linux, add a udev rule so Chromium can open `hidraw` without root:
+```udev
+KERNEL=="hidraw*", ATTRS{idVendor}=="342d", MODE="0666", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="3794", MODE="0666", TAG+="uaccess"
+```
+
+**Windows desktop exe (from GitHub Releases, no .NET install needed):**
+Grab the zip from Releases, extract it, and run `Gmmk3HeStudio.exe` if you also want the Windows-only extras (native Win32 `WM_INPUT` 8000 Hz polling tester, USB descriptor check, and 1-click Glorious CORE import). It serves the UI locally at `http://127.0.0.1:48271`. Since the binary isn't code-signed, Windows SmartScreen will complain the first time (`More info -> Run anyway`). You can check the zip against `SHA256SUMS.txt` or just compile it yourself.
 
 **From source (needs .NET 10 SDK on Windows x64):**
 ```powershell
@@ -41,6 +54,7 @@ dotnet run --project Gmmk3HeStudio.csproj
 Tests:
 ```powershell
 dotnet run --project tests\ProtocolTests\ProtocolTests.csproj
+node tests\protocol-parity.js
 ```
 
 ## Quirks I ran into on KBv103
