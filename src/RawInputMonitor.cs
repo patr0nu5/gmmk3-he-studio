@@ -33,7 +33,6 @@ public sealed class RawInputMonitor : IDisposable
     private int _totalEvents;
     private int _filteredEvents;
     private double? _minDeltaMs;
-    private WndProcDelegate? _wndProcRef;
 
     public RawInputMonitor(EventBus bus)
     {
@@ -176,73 +175,90 @@ public sealed class RawInputMonitor : IDisposable
             ResetNoLock();
             _active = true;
 
-            using var ready = new ManualResetEventSlim(false);
+            var ready = new ManualResetEventSlim(false);
+            int readyRefs = 2;
+            void ReleaseReady()
+            {
+                if (Interlocked.Decrement(ref readyRefs) == 0) ready.Dispose();
+            }
+            bool aborted = false;
             string? initError = null;
 
             _msgThread = new Thread(() =>
             {
-                _msgThreadId = GetCurrentThreadId();
-                IntPtr hInst = GetModuleHandle(null);
-                string clsName = $"Gmmk3RawInput_{Guid.NewGuid():N}";
-                _wndProcRef = WndProc;
-
-                var wc = new WNDCLASSEX
+                WndProcDelegate wndProc = WndProc;
+                try
                 {
-                    cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>(),
-                    lpfnWndProc = _wndProcRef,
-                    hInstance = hInst,
-                    lpszClassName = clsName
-                };
+                    _msgThreadId = GetCurrentThreadId();
+                    IntPtr hInst = GetModuleHandle(null);
+                    string clsName = $"Gmmk3RawInput_{Guid.NewGuid():N}";
 
-                if (RegisterClassEx(ref wc) == 0)
-                {
-                    initError = $"RegisterClassEx failed (err={Marshal.GetLastWin32Error()})";
-                    ready.Set();
-                    return;
-                }
-
-                IntPtr hwnd = CreateWindowEx(0, clsName, "", 0, 0, 0, 0, 0, (IntPtr)(-3), IntPtr.Zero, hInst, IntPtr.Zero);
-                if (hwnd == IntPtr.Zero)
-                {
-                    initError = $"CreateWindowEx failed (err={Marshal.GetLastWin32Error()})";
-                    UnregisterClass(clsName, hInst);
-                    ready.Set();
-                    return;
-                }
-
-                var rid = new[]
-                {
-                    new RAWINPUTDEVICE
+                    var wc = new WNDCLASSEX
                     {
-                        usUsagePage = 0x01,
-                        usUsage = 0x06,
-                        dwFlags = RIDEV_INPUTSINK,
-                        hwndTarget = hwnd
-                    }
-                };
+                        cbSize = (uint)Marshal.SizeOf<WNDCLASSEX>(),
+                        lpfnWndProc = wndProc,
+                        hInstance = hInst,
+                        lpszClassName = clsName
+                    };
 
-                if (!RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
-                {
-                    initError = $"RegisterRawInputDevices failed (err={Marshal.GetLastWin32Error()})";
+                    if (RegisterClassEx(ref wc) == 0)
+                    {
+                        initError = $"RegisterClassEx failed (err={Marshal.GetLastWin32Error()})";
+                        ready.Set();
+                        return;
+                    }
+
+                    IntPtr hwnd = CreateWindowEx(0, clsName, "", 0, 0, 0, 0, 0, (IntPtr)(-3), IntPtr.Zero, hInst, IntPtr.Zero);
+                    if (hwnd == IntPtr.Zero)
+                    {
+                        initError = $"CreateWindowEx failed (err={Marshal.GetLastWin32Error()})";
+                        UnregisterClass(clsName, hInst);
+                        ready.Set();
+                        return;
+                    }
+
+                    var rid = new[]
+                    {
+                        new RAWINPUTDEVICE
+                        {
+                            usUsagePage = 0x01,
+                            usUsage = 0x06,
+                            dwFlags = RIDEV_INPUTSINK,
+                            hwndTarget = hwnd
+                        }
+                    };
+
+                    if (!RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>()))
+                    {
+                        initError = $"RegisterRawInputDevices failed (err={Marshal.GetLastWin32Error()})";
+                        DestroyWindow(hwnd);
+                        UnregisterClass(clsName, hInst);
+                        ready.Set();
+                        return;
+                    }
+
+                    ready.Set();
+
+                    if (!Volatile.Read(ref aborted))
+                    {
+                        while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0) > 0)
+                        {
+                            TranslateMessage(ref msg);
+                            DispatchMessage(ref msg);
+                        }
+                    }
+
+                    rid[0].dwFlags = RIDEV_REMOVE;
+                    rid[0].hwndTarget = IntPtr.Zero;
+                    RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
                     DestroyWindow(hwnd);
                     UnregisterClass(clsName, hInst);
-                    ready.Set();
-                    return;
+                    GC.KeepAlive(wndProc);
                 }
-
-                ready.Set();
-
-                while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0) > 0)
+                finally
                 {
-                    TranslateMessage(ref msg);
-                    DispatchMessage(ref msg);
+                    ReleaseReady();
                 }
-
-                rid[0].dwFlags = RIDEV_REMOVE;
-                rid[0].hwndTarget = IntPtr.Zero;
-                RegisterRawInputDevices(rid, 1, (uint)Marshal.SizeOf<RAWINPUTDEVICE>());
-                DestroyWindow(hwnd);
-                UnregisterClass(clsName, hInst);
             })
             {
                 IsBackground = true,
@@ -250,9 +266,9 @@ public sealed class RawInputMonitor : IDisposable
             };
             _msgThread.Start();
             bool signaled = ready.Wait(3000);
-
             if (!signaled || initError is not null)
             {
+                Volatile.Write(ref aborted, true);
                 if (_msgThreadId != 0)
                 {
                     PostThreadMessage(_msgThreadId, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
@@ -260,8 +276,10 @@ public sealed class RawInputMonitor : IDisposable
                 _active = false;
                 _msgThread = null;
                 _msgThreadId = 0;
+                ReleaseReady();
                 throw new InvalidOperationException(initError ?? "Timed out starting Raw Input message loop.");
             }
+            ReleaseReady();
 
             _bus.Log("Native WM_INPUT Raw Input polling monitor started (filtered to supported GMMK 3 HE devices).");
             return SnapshotFromState(CopyStateNoLock());

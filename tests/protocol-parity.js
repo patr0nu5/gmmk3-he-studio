@@ -547,6 +547,18 @@ for (let id = 0; id <= 18; id++) {
     assertEq(13, sentReports[1][4], "Optimized global actuation promotes majority 1.4mm (travel=13)");
     assertEq(14, sentReports[2][6], "Only outlier KeyW (#14) sent as per-key packet");
 
+    const defFn = P.getDefaultKeyCode("Fn");
+    assertEq(10, defFn[0], "JS Fn default keycode b0=10");
+    assertEq(1, defFn[1], "JS Fn default keycode b1=1");
+    assertEq(1, defFn[2], "JS Fn default keycode b2=1");
+
+    await backend.send("POST", "/api/visualization", { enabled: true });
+    receivedEvents.length = 0;
+    for (const fn of hidEvents.disconnect) fn({ device: mockInDev });
+    assertEq(false, receivedEvents.some(e => e.type === "device_changed"), "Input-only disconnect does not emit bogus device_changed");
+    assertEq(true, receivedEvents.some(e => e.type === "visualization_changed" && e.rawValue === 0), "Input-only disconnect disables visualization cleanly");
+    assertEq(false, mockInDev.opened, "Input-only disconnect closes input handle");
+
     receivedEvents.length = 0;
     for (const fn of hidEvents.disconnect) fn({ device: mockFeatDev });
     const discEvt = receivedEvents.find(e => e.type === "device_changed");

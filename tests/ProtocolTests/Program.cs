@@ -673,6 +673,34 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq("IntlHash", isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Hashtag -> IntlHash");
     AssertEq("F1", isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Macros[0].TriggerKey, "CORE Macro binding linked to F1");
     AssertEq(1, isoMacImp.Data?.Profiles[0].Layers[0].Keybindings.Macros[0].MacroSlot, "CORE Macro binding slot=1");
+
+    byte[] defFn = Protocol.GetDefaultKeyCode("Fn");
+    AssertEq((byte)10, defFn[0], "Fn default keycode b0=10");
+    AssertEq((byte)1, defFn[1], "Fn default keycode b1=1");
+    AssertEq((byte)1, defFn[2], "Fn default keycode b2=1");
+    AssertEq((byte)0, defFn[3], "Fn default keycode b3=0");
+
+    string floatMacrosJson = """
+    {
+      "macros": [{
+        "id": "m-flt",
+        "value": 1,
+        "name": "FloatTiming",
+        "mode": "NoRepeat",
+        "schedule": {
+          "entries": [{
+            "actions": [
+              { "inputName": "KeyB", "startTime": 10.5, "endTime": 65.8 }
+            ]
+          }]
+        }
+      }]
+    }
+    """;
+    var floatData = ProfileStore.CreateDefaultData();
+    var floatRes = CoreImporter.ImportMacrosIntoData(floatMacrosJson, floatData);
+    AssertEq(true, floatRes.Success, "CORE float macro timestamp import succeeds");
+    AssertEq(55, floatRes.Data?.Macros[0].Events[0].DelayMs, "CORE float macro 65.8 - 10.5 truncates cleanly to 55ms");
 }
 
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");

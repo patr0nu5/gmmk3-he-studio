@@ -666,8 +666,13 @@ public static class CoreImporter
     private static string? GetString(JsonElement obj, string prop) =>
         obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() : null;
 
-    private static int GetInt(JsonElement obj, string prop, int fallback) =>
-        obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int v) ? v : fallback;
+    private static int GetInt(JsonElement obj, string prop, int fallback)
+    {
+        if (!obj.TryGetProperty(prop, out var el) || el.ValueKind != JsonValueKind.Number) return fallback;
+        if (el.TryGetInt32(out int v)) return v;
+        if (el.TryGetDouble(out double d) && double.IsFinite(d)) return (int)Math.Clamp(Math.Truncate(d), int.MinValue, int.MaxValue);
+        return fallback;
+    }
 
     private static double GetDouble(JsonElement obj, string prop, double fallback) =>
         obj.TryGetProperty(prop, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetDouble(out double v) ? v : fallback;

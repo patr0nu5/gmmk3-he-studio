@@ -155,6 +155,7 @@
       } catch {
         return false;
       }
+      if (manualDisconnect) return false;
       let foundFeat = null;
       let foundSpec = null;
       if (preferredFeat && hasCollection(preferredFeat, P.VENDOR_USAGE_PAGE, P.FEATURE_USAGE)) {
@@ -546,17 +547,27 @@
           progress(total, total, result.message);
 
           if (resumeViz && featureDev) {
-            if (inputDev) {
-              await ensureOpen(inputDev);
-              inputDev.removeEventListener("inputreport", onInputReport);
-              inputDev.addEventListener("inputreport", onInputReport);
+            try {
+              if (inputDev) {
+                await ensureOpen(inputDev);
+                inputDev.removeEventListener("inputreport", onInputReport);
+                inputDev.addEventListener("inputreport", onInputReport);
+              }
+              await sendFeatureNoLock(P.buildVisualization(true));
+              await sleep(150);
+              vizActive = true;
+            } catch (vizEx) {
+              detachInput();
+              if (inputDev && inputDev !== featureDev) await closeQuietly(inputDev);
+              vizActive = false;
+              emit({ type: "visualization_changed", rawValue: 0 });
+              log(`Live travel resume failed after ${operationName}: ${vizEx.message || vizEx}`);
             }
-            await sendFeatureNoLock(P.buildVisualization(true));
-            await sleep(150);
-            vizActive = true;
           }
         } catch (ex) {
           if (resumeViz || vizActive) {
+            detachInput();
+            if (inputDev && inputDev !== featureDev) await closeQuietly(inputDev);
             vizActive = false;
             emit({ type: "visualization_changed", rawValue: 0 });
           }
@@ -1071,7 +1082,7 @@
         const layout = connectedSpec ? connectedSpec.layout : "100";
         const steps = [];
 
-        if (lastHwProfile !== null && lastHwProfile !== p) {
+        if (lastHwProfile !== p) {
           const l = Math.min(2, Math.max(0, prof.activeLayerIndex ?? 0));
           steps.push([P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]);
         }
@@ -1347,16 +1358,29 @@
     if ("hid" in navigator) {
       navigator.hid.addEventListener("disconnect", (e) => {
         if (e.device === featureDev || e.device === inputDev) {
+          const wasConnected = Boolean(featureDev && connectedSpec);
+          const wasViz = vizActive;
           detachInput();
           if (e.device === featureDev) {
+            if (inputDev && inputDev !== featureDev) closeQuietly(inputDev);
             featureDev = null;
             connectedSpec = null;
             lastHwProfile = null;
             vizActive = false;
           }
-          if (e.device === inputDev) inputDev = null;
-          log("USB keyboard disconnected.");
-          emit({ type: "device_changed", connected: Boolean(featureDev && connectedSpec) });
+          if (e.device === inputDev) {
+            closeQuietly(inputDev);
+            inputDev = null;
+            vizActive = false;
+          }
+          if (wasViz && !vizActive) {
+            emit({ type: "visualization_changed", rawValue: 0 });
+          }
+          const isNowConnected = Boolean(featureDev && connectedSpec);
+          if (wasConnected !== isNowConnected) {
+            log("USB keyboard disconnected.");
+            emit({ type: "device_changed", connected: false });
+          }
         }
       });
       navigator.hid.addEventListener("connect", async () => {

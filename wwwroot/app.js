@@ -163,7 +163,8 @@
   const macroUi = {
     selectedSlot: null,
     recording: false,
-    lastTs: 0
+    lastTs: 0,
+    didPushHistory: false
   };
 
   const KNOB_PRESETS = {
@@ -765,6 +766,7 @@
   }
 
   function restoreSnapshot(snap) {
+    stopMacroRecording();
     state.data = structuredClone(snap.data);
     state.dirty.actuation = new Set(snap.dirty.actuation);
     state.dirty.lighting = new Set(snap.dirty.lighting);
@@ -845,7 +847,7 @@
   }
 
   function renderKeyTestStats() {
-    const boardKeys = curBoard().keys.filter(k => !k.decor);
+    const boardKeys = curBoard().keys.filter(k => !k.decor && k.id !== "Fn");
     const totalKeys = boardKeys.length;
     const testedEl = $("#ktTested");
     if (!testedEl) return;
@@ -1138,6 +1140,10 @@
         else b.disabled = busy;
       }
     });
+    const imp = $("#inputImport");
+    if (imp) imp.disabled = busy;
+    const viz = $("#toggleViz");
+    if (viz) viz.disabled = busy;
     $("#progressWrap").hidden = !busy;
     if (busy) {
       $("#progressFill").style.width = "5%";
@@ -1146,6 +1152,7 @@
       if (state.lastPollStats) renderPollingStats(state.lastPollStats);
       updateUndoRedoButtons();
       renderCalibrationPanel();
+      if (state.data) renderMacroPanel();
     }
   }
 
@@ -1975,6 +1982,7 @@
     if (!macroUi.recording) return;
     macroUi.recording = false;
     macroUi.lastTs = 0;
+    macroUi.didPushHistory = false;
     const btn = $("#btnMacroRecord");
     if (btn) {
       btn.textContent = "Record Keys";
@@ -2051,7 +2059,15 @@
       evList.querySelectorAll("[data-ev-delay]").forEach(inp => {
         inp.onchange = () => {
           const i = Number(inp.dataset.evDelay);
+          const prevVal = m.events[i].delayMs;
           const v = Math.min(65535, Math.max(1, Math.trunc(Number(inp.value) || 1)));
+          const extraBytes = (prevVal <= 127 && v > 127) ? 2 : 0;
+          if (calcMacroByteLength(m) + extraBytes > 280) {
+            inp.value = String(prevVal);
+            toast("Delay over 127 ms would exceed 280-byte firmware limit.", "err");
+            return;
+          }
+          pushHistory();
           m.events[i].delayMs = v;
           inp.value = String(v);
           markMacroDirtyIfBound(m.slot);
@@ -2507,6 +2523,7 @@
 
     $("#toggleKeyTest").onchange = (e) => {
       keyTest.active = e.target.checked;
+      if (keyTest.active) e.target.blur();
       if (!keyTest.active) keyTest.down.clear();
       renderToolbarAndQuickBar();
       renderKeyboard();
@@ -2517,11 +2534,13 @@
     $("#btnReadFlash").onclick = () => syncFromHardware(true);
     $("#btnImportCore").onclick = async () => {
       closeMoreMenu();
+      if (state.busy) return;
       if (!confirm("Import profiles, actuation, per-key RGB, and keybindings from Glorious CORE? Local Studio profiles will be replaced (nothing is written to the keyboard until you save).")) return;
       setBusy(true, "Importing Glorious CORE datastore...");
       try {
         const res = await api.send("POST", "/api/import/core");
         if (!res.success || !res.data) throw new Error(res.message || "CORE import failed");
+        pushHistory();
         state.data = res.data;
         state.selectedKeys.clear();
         state.kbSelectedKey = null;
@@ -2544,11 +2563,17 @@
     };
     $("#inputImport").onchange = async (e) => {
       closeMoreMenu();
+      if (state.busy) {
+        e.target.value = "";
+        return;
+      }
       const f = e.target.files?.[0];
       if (!f) return;
       try {
         const parsed = JSON.parse(await f.text());
-        state.data = await api.send("POST", "/api/import", parsed);
+        const imported = await api.send("POST", "/api/import", parsed);
+        pushHistory();
+        state.data = imported;
         state.selectedKeys.clear();
         state.kbSelectedKey = null;
         state.pendingClearedKeys.clear();
@@ -2570,6 +2595,10 @@
 
     $("#toggleViz").onchange = async (e) => {
       const enabled = e.target.checked;
+      if (state.busy) {
+        e.target.checked = !enabled;
+        return;
+      }
       $("#travelBody").hidden = !enabled;
       try {
         const res = await api.send("POST", "/api/visualization", { enabled });
@@ -2578,6 +2607,7 @@
           $("#travelBody").hidden = enabled;
           toast(res.message, "err");
         } else {
+          if (state.status) state.status.visualizationActive = enabled;
           if (!enabled) {
             $("#travelFill").style.width = "0%";
             $("#travelMm").textContent = "0.0 mm";
@@ -2637,6 +2667,10 @@
         stopMacroRecording();
         toast("Macro reached 280-byte firmware limit.", "warn");
         return true;
+      }
+      if (!macroUi.didPushHistory) {
+        pushHistory();
+        macroUi.didPushHistory = true;
       }
       if (prev && nextPrevDelay !== null) prev.delayMs = nextPrevDelay;
       m.events.push({ key: e.code, press: isPress, delayMs: 20 });
@@ -3248,16 +3282,18 @@
       renderAll();
       toast(`Deleted Macro #${m.slot}.`);
     };
-    $("#macroName").oninput = (e) => {
+    $("#macroName").onchange = (e) => {
       const m = getSelectedMacro();
       if (!m) return;
-      m.name = e.target.value.slice(0, 32) || `Macro ${m.slot}`;
+      pushHistory();
+      m.name = e.target.value.trim().slice(0, 32) || `Macro ${m.slot}`;
       saveLocalOnly().catch(() => {});
+      renderKeybindingsPanel();
     };
-    $("#macroName").onchange = () => renderKeybindingsPanel();
     $("#macroMode").onchange = (e) => {
       const m = getSelectedMacro();
       if (!m) return;
+      pushHistory();
       m.mode = e.target.value;
       markMacroDirtyIfBound(m.slot);
       saveLocalOnly().catch(() => {});
@@ -3266,6 +3302,7 @@
     $("#macroRepeatCount").onchange = (e) => {
       const m = getSelectedMacro();
       if (!m) return;
+      pushHistory();
       m.repeatCount = Math.min(255, Math.max(1, Math.trunc(Number(e.target.value) || 1)));
       e.target.value = String(m.repeatCount);
       markMacroDirtyIfBound(m.slot);
@@ -3280,6 +3317,7 @@
         if (document.activeElement && document.activeElement.tagName === "BUTTON") document.activeElement.blur();
         macroUi.recording = true;
         macroUi.lastTs = 0;
+        macroUi.didPushHistory = false;
         renderMacroPanel();
         toast("Recording keys... press keys to capture, then click Stop Recording.");
       }
@@ -3290,9 +3328,19 @@
       if (!m || m.events.length === 0) return;
       pushHistory();
       m.events = [];
-      markMacroDirtyIfBound(m.slot);
+      state.data.profiles.forEach((prof, pIdx) => {
+        prof.layers.forEach((lay, lIdx) => {
+          const removed = (lay.keybindings.macros || []).filter(x => x.macroSlot === m.slot);
+          if (removed.length > 0) {
+            removed.forEach(mb => state.pendingClearedKeys.add(`${pIdx}:${lIdx}:${mb.triggerKey}`));
+            state.dirty.keybindings.add(`${pIdx}:${lIdx}`);
+          }
+          lay.keybindings.macros = (lay.keybindings.macros || []).filter(x => x.macroSlot !== m.slot);
+        });
+      });
+      refreshDirtyButtons();
       saveLocalOnly().catch(() => {});
-      renderMacroPanel();
+      renderAll();
     };
     $("#btnMacroAddStep").onclick = () => {
       stopMacroRecording();

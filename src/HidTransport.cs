@@ -13,6 +13,8 @@ public sealed class HidTransport : IDisposable
     private const ushort FeatureUsage = 0x0002;
     private const ushort InputUsage = 0x0001;
 
+    private sealed record UsbPollingCacheEntry(UsbEndpointPollingInfo Info, string Key, long TimestampMs);
+
     private readonly SemaphoreSlim _ioGate = new(1, 1);
     private readonly EventBus _bus;
     private CancellationTokenSource? _vizCts;
@@ -21,9 +23,7 @@ public sealed class HidTransport : IDisposable
     private volatile bool _vizActive;
     private volatile bool _disposed;
     private int? _lastHwProfile;
-    private UsbEndpointPollingInfo? _cachedUsbPolling;
-    private string? _cachedUsbPollingKey;
-    private long _cachedUsbPollingAtMs;
+    private volatile UsbPollingCacheEntry? _usbPollingCache;
 
     public HidTransport(EventBus bus)
     {
@@ -432,16 +432,18 @@ public sealed class HidTransport : IDisposable
         if (spec is not null)
         {
             long nowMs = Environment.TickCount64;
-            if (!queryFirmware && !queryFlash && _cachedUsbPolling is not null && _cachedUsbPollingKey == spec.Filter && nowMs - _cachedUsbPollingAtMs < 5000)
+            var cached = _usbPollingCache;
+            if (!queryFirmware && !queryFlash && cached is not null && cached.Key == spec.Filter && nowMs - cached.TimestampMs < 5000)
             {
-                usbPolling = _cachedUsbPolling;
+                usbPolling = cached.Info;
             }
             else
             {
                 usbPolling = await Task.Run(() => UsbDescriptorProbe.Probe(spec.Vid, spec.Pid), ct);
-                _cachedUsbPolling = usbPolling;
-                _cachedUsbPollingKey = spec.Filter;
-                _cachedUsbPollingAtMs = nowMs;
+                if (usbPolling is not null)
+                {
+                    _usbPollingCache = new UsbPollingCacheEntry(usbPolling, spec.Filter, nowMs);
+                }
             }
         }
 
@@ -537,7 +539,7 @@ public sealed class HidTransport : IDisposable
                     await Task.Delay(150, ct);
                     flash.BaseLighting = Protocol.ParseBaseLightingResponse(0x87, GetFeatureNoLock(handle));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _bus.Log($"Flash read 0x87 (Base LED) skipped: {ex.Message}");
                 }
@@ -548,7 +550,7 @@ public sealed class HidTransport : IDisposable
                     await Task.Delay(150, ct);
                     flash.SideLighting = Protocol.ParseBaseLightingResponse(0x88, GetFeatureNoLock(handle));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _bus.Log($"Flash read 0x88 (Side LED) skipped: {ex.Message}");
                 }
@@ -564,7 +566,7 @@ public sealed class HidTransport : IDisposable
                         flash.ActuationModeName = mode.Value.ModeName;
                     }
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _bus.Log($"Flash read 0x9D (Actuation Mode) skipped: {ex.Message}");
                 }
@@ -575,7 +577,7 @@ public sealed class HidTransport : IDisposable
                     await Task.Delay(150, ct);
                     flash.SleepTimer = Protocol.ParseSleepTimerResponse(GetFeatureNoLock(handle), spec?.Connection);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _bus.Log($"Flash read 0x92 (Sleep Timer) skipped: {ex.Message}");
                 }
@@ -591,7 +593,7 @@ public sealed class HidTransport : IDisposable
                     await Task.Delay(150, ct);
                     status.Battery = Protocol.ParseBatteryStateResponse(spec.Connection, GetFeatureNoLock(handle));
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _bus.Log($"Battery read skipped: {ex.Message}");
                 }
@@ -679,16 +681,26 @@ public sealed class HidTransport : IDisposable
 
             if (resumeViz && !_disposed)
             {
-                if (StartVisualizationReader())
+                try
                 {
-                    SendFeatureNoLock(handle, Protocol.BuildVisualization(true));
-                    await Task.Delay(150, CancellationToken.None);
-                    _vizActive = true;
+                    if (StartVisualizationReader())
+                    {
+                        SendFeatureNoLock(handle, Protocol.BuildVisualization(true));
+                        await Task.Delay(150, CancellationToken.None);
+                        _vizActive = true;
+                    }
+                    else
+                    {
+                        _vizActive = false;
+                        _bus.Publish(new LiveEventDto { Type = "visualization_changed", RawValue = 0 });
+                    }
                 }
-                else
+                catch (Exception vizEx)
                 {
+                    StopVisualizationReader();
                     _vizActive = false;
                     _bus.Publish(new LiveEventDto { Type = "visualization_changed", RawValue = 0 });
+                    _bus.Log($"Live travel resume failed after {operationName}: {vizEx.Message}");
                 }
             }
         }

@@ -283,6 +283,7 @@ public static class Protocol
 
     public static byte[] GetDefaultKeyCode(string? key) => key switch
     {
+        "Fn" => [10, 1, 1, 0],
         "EncoderUp" => EncodeDeviceKeyCode("MediaVolumeUp"),
         "EncoderDown" => EncodeDeviceKeyCode("MediaVolumeDown"),
         "EncoderClick" => EncodeDeviceKeyCode("MediaMute"),

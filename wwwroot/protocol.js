@@ -249,6 +249,7 @@
   }
 
   function getDefaultKeyCode(key) {
+    if (key === "Fn") return new Uint8Array([10, 1, 1, 0]);
     if (key === "EncoderUp") return encodeDeviceKeyCode("MediaVolumeUp");
     if (key === "EncoderDown") return encodeDeviceKeyCode("MediaVolumeDown");
     if (key === "EncoderClick") return encodeDeviceKeyCode("MediaMute");
