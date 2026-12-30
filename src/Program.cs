@@ -150,6 +150,11 @@ app.MapPost("/api/hardware/sync", async (HidTransport hid, RawInputMonitor raw, 
             data.Profiles[p].Layers[l].PollingRateHz = hz;
         }
 
+        if (flash.DebounceMs is int deb)
+        {
+            data.Profiles[p].Layers[l].DebounceMs = Math.Clamp(deb, 0, 20);
+        }
+
         if (flash.SleepTimer is not null)
         {
             data.SleepTimer = new SleepTimerConfig
@@ -168,12 +173,14 @@ app.MapPost("/api/hardware/sync", async (HidTransport hid, RawInputMonitor raw, 
         parts.Add($"Actuation={flash.ActuationModeName}");
     if (flash.BaseLighting is not null)
         parts.Add($"LED={flash.BaseLighting.Effect} {flash.BaseLighting.Color} ({flash.BaseLighting.Brightness}%)");
+    if (flash.UsbPollingRateHz is int pHz)
+        parts.Add($"Poll={pHz}Hz");
+    if (flash.DebounceMs is int dMs)
+        parts.Add($"Debounce={dMs}ms");
     if (flash.SleepTimer is not null)
         parts.Add(flash.SleepTimer.Enabled ? $"Sleep={flash.SleepTimer.IdleMinutes}m" : "Sleep=Off");
     if (status.Battery is not null)
         parts.Add($"Battery={status.Battery.Percent}%");
-    if (flash.UsbPollingRateHz is int pHz)
-        parts.Add($"USB={pHz}Hz");
 
     string summary = $"Synced from onboard flash: {string.Join(", ", parts)}.";
     bus.Log(summary);
@@ -369,19 +376,25 @@ app.MapPost("/api/apply/lighting", async (StudioData data, bool? baseOnly, bool?
 
     bool doBase = perKeyOnly != true;
     bool doPerKey = baseOnly != true;
+    var spec = hid.GetConnectedSpec();
+    bool isWirelessLink = string.Equals(spec?.Connection, "Receiver", StringComparison.OrdinalIgnoreCase);
+    int prePerKeyDelay = isWirelessLink ? Protocol.PerKeyWirelessInitialDelayMs : Protocol.PerKeyInitialDelayMs;
+    int pkColorDelay = isWirelessLink ? Protocol.PerKeyWirelessColorDelayMs : Protocol.PerKeyColorDelayMs;
+    int pkModeDelay = isWirelessLink ? Protocol.PerKeyWirelessModeDelayMs : Protocol.PerKeyModeDelayMs;
     var steps = new List<(byte[], int, string)>();
+    bool switchedProfile = hid.LastHardwareProfileIndex != p;
 
-    if (hid.LastHardwareProfileIndex != p)
+    if (switchedProfile)
     {
         int l = Math.Clamp(prof.ActiveLayerIndex, 0, 2);
-        steps.Add((Protocol.BuildSetProfileIndex(p, l), Protocol.DefaultDelayMs, $"Activate Profile {p + 1} / Layer {l + 1}"));
+        steps.Add((Protocol.BuildSetProfileIndex(p, l), (!doBase && doPerKey) ? prePerKeyDelay : Protocol.DefaultDelayMs, $"Activate Profile {p + 1} / Layer {l + 1}"));
     }
 
     if (doBase)
     {
         var (mainLed, sideLed) = Protocol.BuildBaseLightingReports(prof.BaseLighting);
         steps.Add((mainLed, Protocol.DefaultDelayMs, $"Base Lighting ({prof.BaseLighting.Effect} {prof.BaseLighting.Color})"));
-        steps.Add((sideLed, Protocol.DefaultDelayMs, $"Side LED Sync ({prof.BaseLighting.Effect} {prof.BaseLighting.Color})"));
+        steps.Add((sideLed, doPerKey ? prePerKeyDelay : Protocol.DefaultDelayMs, $"Side LED Sync ({prof.BaseLighting.Effect} {prof.BaseLighting.Color})"));
     }
 
     if (doPerKey)
@@ -389,15 +402,16 @@ app.MapPost("/api/apply/lighting", async (StudioData data, bool? baseOnly, bool?
         var (colorPages, modePages) = Protocol.BuildPerKeyLightingReports(prof.PerKeyLighting, hid.GetConnectedLayout());
         for (int i = 0; i < colorPages.Count; i++)
         {
-            steps.Add((colorPages[i], Protocol.PerKeyColorDelayMs, $"Per-Key Color Page {i + 1}/9"));
+            steps.Add((colorPages[i], pkColorDelay, $"Per-Key Color Page {i + 1}/9"));
         }
         for (int i = 0; i < modePages.Count; i++)
         {
-            steps.Add((modePages[i], Protocol.PerKeyModeDelayMs, $"Per-Key Mode Page {i + 1}/3"));
+            bool isLast = i == modePages.Count - 1;
+            steps.Add((modePages[i], isLast ? Math.Max(pkModeDelay, Protocol.DefaultDelayMs) : pkModeDelay, $"Per-Key Mode Page {i + 1}/3"));
         }
     }
 
-    int initDelay = doPerKey && !doBase ? Protocol.PerKeyInitialDelayMs : 0;
+    int initDelay = (doPerKey && !doBase && !switchedProfile) ? prePerKeyDelay : 0;
     var res = await hid.ExecuteBatchAsync("Flash Lighting", steps, initDelay, ct);
     return Results.Ok(res);
 });
@@ -670,13 +684,22 @@ app.MapPost("/api/hardware/reset", async (ResetHardwareRequest req, ProfileStore
         {
             steps.Add((Protocol.BuildSetProfileIndex(p, l), Protocol.DefaultDelayMs, $"Activate Profile {p + 1} / Layer {l + 1}"));
         }
+        var resetSpec = hid.GetConnectedSpec();
+        bool isWirelessLink = string.Equals(resetSpec?.Connection, "Receiver", StringComparison.OrdinalIgnoreCase);
+        int prePerKeyDelay = isWirelessLink ? Protocol.PerKeyWirelessInitialDelayMs : Protocol.PerKeyInitialDelayMs;
+        int pkColorDelay = isWirelessLink ? Protocol.PerKeyWirelessColorDelayMs : Protocol.PerKeyColorDelayMs;
+        int pkModeDelay = isWirelessLink ? Protocol.PerKeyWirelessModeDelayMs : Protocol.PerKeyModeDelayMs;
         var stockBase = new BaseLightingConfig { Effect = "NormallyOn", Multicolor = false, Color = "#E6EDF7", Brightness = 75, Speed = 50 };
         var (mainLed, sideLed) = Protocol.BuildBaseLightingReports(stockBase);
         steps.Add((mainLed, Protocol.DefaultDelayMs, "Reset Base Lighting (Single Color #E6EDF7 75%)"));
-        steps.Add((sideLed, Protocol.DefaultDelayMs, "Reset Side Lighting"));
+        steps.Add((sideLed, prePerKeyDelay, "Reset Side Lighting"));
         var (cPages, mPages) = Protocol.BuildPerKeyLightingReports(new PerKeyLightingConfig { Brightness = 100, Keys = [] }, layout);
-        for (int i = 0; i < cPages.Count; i++) steps.Add((cPages[i], Protocol.PerKeyColorDelayMs, $"Clear Per-Key Colors {i + 1}/9"));
-        for (int i = 0; i < mPages.Count; i++) steps.Add((mPages[i], Protocol.PerKeyModeDelayMs, $"Clear Per-Key Modes {i + 1}/3"));
+        for (int i = 0; i < cPages.Count; i++) steps.Add((cPages[i], pkColorDelay, $"Clear Per-Key Colors {i + 1}/9"));
+        for (int i = 0; i < mPages.Count; i++)
+        {
+            bool isLast = i == mPages.Count - 1;
+            steps.Add((mPages[i], isLast ? Math.Max(pkModeDelay, Protocol.DefaultDelayMs) : pkModeDelay, $"Clear Per-Key Modes {i + 1}/3"));
+        }
     }
 
     var res = await hid.ExecuteBatchAsync(fullProfile ? $"Safe Reset Profile {p + 1}" : $"Safe Reset P{p + 1}/L{l + 1}", steps, 0, ct);

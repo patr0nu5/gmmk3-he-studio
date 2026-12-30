@@ -47,7 +47,7 @@ public sealed class KeyboardLayer
 {
     public int Index { get; set; }
     public int PollingRateHz { get; set; } = 1000;
-    public int DebounceMs { get; set; } = 2;
+    public int DebounceMs { get; set; } = 15;
     public ActuationConfig Actuation { get; set; } = new();
     public KeybindingsConfig Keybindings { get; set; } = new();
 }
@@ -197,6 +197,7 @@ public sealed class HardwareFlashStateDto
     public BaseLightingConfig? SideLighting { get; set; }
     public SleepTimerConfig? SleepTimer { get; set; }
     public int? UsbPollingRateHz { get; set; }
+    public int? DebounceMs { get; set; }
     public bool PerKeyActuationReadable { get; set; }
     public bool PerKeyLightingReadable { get; set; }
     public long SyncedAtMs { get; set; }

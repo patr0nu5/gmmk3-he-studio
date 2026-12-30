@@ -97,6 +97,9 @@ public static class Protocol
     public const int PerKeyInitialDelayMs = 750;
     public const int PerKeyColorDelayMs = 150;
     public const int PerKeyModeDelayMs = 100;
+    public const int PerKeyWirelessInitialDelayMs = 2000;
+    public const int PerKeyWirelessColorDelayMs = 350;
+    public const int PerKeyWirelessModeDelayMs = 350;
     public const int ComplexKeystrokeDelayMs = 650;
     public const int DksKeystrokeDelayMs = 750;
 
@@ -367,6 +370,17 @@ public static class Protocol
         [500] = 4,
         [250] = 5,
         [125] = 6
+    };
+
+    public static readonly IReadOnlyDictionary<byte, int> ReversePollingRateMap = new Dictionary<byte, int>
+    {
+        [0] = 8000,
+        [1] = 4000,
+        [2] = 2000,
+        [3] = 1000,
+        [4] = 500,
+        [5] = 250,
+        [6] = 125
     };
 
     public static byte CalculateChecksum(ReadOnlySpan<byte> data)
@@ -968,6 +982,22 @@ public static class Protocol
         return pkt;
     }
 
+    public static byte[] BuildGetPollingRate()
+    {
+        byte[] pkt = new byte[ReportLength];
+        pkt[1] = 0x84;
+        pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
+        return pkt;
+    }
+
+    public static int? ParsePollingRateResponse(ReadOnlySpan<byte> report)
+    {
+        int offset = report.Length >= 4 && report[0] == 0 && report[1] == 0x84 ? 1 : 0;
+        if (report.Length < offset + 3 || report[offset] != 0x84) return null;
+        byte code = report[offset + 2];
+        return ReversePollingRateMap.TryGetValue(code, out int hz) ? hz : null;
+    }
+
     public static byte[] BuildDebounce(int debounceMs)
     {
         int clamped = Math.Clamp(debounceMs, 0, 20);
@@ -976,6 +1006,23 @@ public static class Protocol
         pkt[3] = (byte)Math.Round(clamped / 5.0, MidpointRounding.AwayFromZero);
         pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
         return pkt;
+    }
+
+    public static byte[] BuildGetDebounce()
+    {
+        byte[] pkt = new byte[ReportLength];
+        pkt[1] = 0x91;
+        pkt[8] = CalculateChecksum(pkt.AsSpan(1, 7));
+        return pkt;
+    }
+
+    public static int? ParseDebounceResponse(ReadOnlySpan<byte> report)
+    {
+        int offset = report.Length >= 4 && report[0] == 0 && report[1] == 0x91 ? 1 : 0;
+        if (report.Length < offset + 3 || report[offset] != 0x91) return null;
+        byte code = report[offset + 2];
+        if (code > 4) return null;
+        return code * 5;
     }
 
     public static byte[] BuildVisualization(bool enabled)

@@ -1,6 +1,6 @@
-# gmmk3-he-studio
+# GMMK 3 HE Studio - Open-Source Glorious CORE Alternative (WebHID)
 
-WebHID configurator and native Windows HID tool for all 18 Glorious GMMK 3 HE and PRO HE keyboard models (100%, 75%, and 65%, ANSI and ISO, Wired and Wireless PRO HE via USB or 2.4 GHz receiver).
+Zero-install WebHID configurator and native Windows HID tool for all 18 Glorious GMMK 3 HE and PRO HE keyboards (100%, 75%, and 65%, ANSI and ISO, Wired and Wireless PRO HE via USB or 2.4 GHz receiver) on Windows, Linux, and macOS.
 
 **Use it in Chrome/Edge with no install:** https://patr0nu5.github.io/gmmk3-he-studio/
 
@@ -32,7 +32,7 @@ All 18 GMMK 3 HE & PRO HE models (66 USB and 2.4 GHz wireless receiver revisions
 - **100% ANSI & ISO**: GMMK 3 HE 100 Wired, GMMK 3 PRO HE 100 Wired, and GMMK 3 PRO HE 100 Wireless (USB + 2.4 GHz receiver + live battery % & charge state)
 - **75% ANSI & ISO**: GMMK 3 HE 75 Wired, GMMK 3 PRO HE 75 Wired, and GMMK 3 PRO HE 75 Wireless (USB + 2.4 GHz receiver + live battery % & charge state)
 - **65% ANSI & ISO**: GMMK 3 HE 65 Wired, GMMK 3 PRO HE 65 Wired, and GMMK 3 PRO HE 65 Wireless (USB + 2.4 GHz receiver + live battery % & charge state)
-- Tested personally on 100% Wired ANSI (`KBv103` / `LEDv102`). All other layouts, ISO mappings, and wireless IDs come directly from Glorious CORE's protocol tables.
+- Tested personally on 100% Wired ANSI (`KBv103` / `RFv200` / `LEDv102` and `LEDv104`). All other layouts, ISO mappings, and wireless IDs come directly from Glorious CORE's protocol tables.
 
 ## Running it
 
@@ -59,12 +59,21 @@ dotnet run --project tests\ProtocolTests\ProtocolTests.csproj
 node tests\protocol-parity.js
 ```
 
+## FAQ & common Glorious CORE issues fixed
+
+- **Does this work without Glorious CORE installed (including Linux and macOS)?** Yes. Everything writes directly to onboard flash over WebHID in Chrome, Edge, Brave, or Opera with no background tray app. On Linux, add the `udev` rule above once and replug.
+- **Why does Glorious CORE fail to save my GMMK 3 HE Badge LED or snap lighting back to Glorious Mode?** CORE writes the Badge LED to hardware slot `158` instead of the real slot (`102` on 100%, `84` on 75%, `86` on 65%), and its brightness level `20` hits a firmware clamping bug that makes 100% dimmer than 95%. Studio writes the real Badge slot and caps firmware brightness at level `19` (true peak output).
+- **Can I rebind the GMMK 3 HE rotary knob (turn and press)?** Yes. Studio supports presets or any custom key/modifier/media/mouse binding for Rotate Right, Rotate Left, and Knob Press on 100%, 75%, and 65% layouts.
+- **Can I turn off the auto LED sleep / idle timer?** Yes. Open the Performance tab and toggle **Idle Sleep / Standby** off (writes `0` to `0x12`), or pick any idle timeout from 1 to 60 minutes.
+- **Why does switch calibration fail in Glorious CORE on Windows?** CORE sends 64-byte feature reports where Windows `hid.dll` expects 65 bytes (`ReportId 0` + 64-byte payload). Studio sends proper 65-byte reports with a guided 3-step wizard.
+- **Does the GMMK 3 HE support QMK or VIA?** No, the Hall Effect GMMK 3 HE / PRO HE boards use proprietary Glorious firmware with no official QMK/VIA support. Studio talks directly to the stock firmware protocol so you can configure the board without CORE.
+- **Why does plugging in a GMMK 3 HE break my Xbox/PlayStation controller or joystick in older games?** Stock firmware unconditionally exposes a phantom `HID-compliant game controller` interface (`MI_01&COL06`, Hardware ID `HID_DEVICE_SYSTEM_GAME`) that older DirectInput games pick as Controller #1. Disabling that `HID-compliant game controller` under the keyboard in Windows Device Manager fixes it without affecting typing, RGB, knob, or Studio.
+
 ## Hardware & firmware notes
 
-- **AMD chipset USB ports**: On my B650 board, plugging into the chipset USB 3.20 controller caused soft-locks on polling-rate changes and resets until unplugged. Moving to a rear CPU-direct USB port fixed it immediately.
-- **8000 Hz polling stability**: On `KBv103`, `8000 Hz` polling can occasionally cause brief LED blinks or dropped keypresses (especially after waking Windows from sleep). Drop to `4000 Hz` or `1000 Hz` if you run into it.
-- **Sidelights**: On `KBv103` / `LEDv102`, the side strips always follow Whole Keyboard Base Lighting (there is no working independent sidelight command on stock firmware). For two-tone keys and sidelights, set Base Lighting to the sidelight color, click Paint -> All for the keys, and paint the Badge separately.
-- **Reading flash**: The board only exposes active profile/layer, base lighting, actuation mode, sleep timer, wireless battery %, firmware versions, and live key travel for read-back. Per-key actuation, per-key RGB, keybindings, and macros are write-only in firmware, so Studio saves them locally in browser `localStorage` or `%AppData%\GMMK3-HE-Studio\profiles.json`.
+- **USB port stability (random LED blinks or dropped keys)**: The GMMK 3 HE enumerates as a USB 2.0 High-Speed (`bInterval=1`) device pulling close to 500 mA at full white brightness. If you see random LED blinks, stuck keys, or polling-change soft-locks on a specific rear port, move the keyboard to a different motherboard USB controller bank (for example switching between CPU-direct and chipset/hub rear ports), disable USB/HID power saving in Device Manager, or drop from `8000 Hz` to `4000 Hz` / `1000 Hz`.
+- **Sidelights**: On `KBv103` with both `LEDv102` and `LEDv104`, the side strips always follow Whole Keyboard Base Lighting (there is no working independent sidelight command on stock firmware). For two-tone keys and sidelights, set Base Lighting to the sidelight color, click Paint -> All for the keys, and paint the Badge separately.
+- **Reading flash**: The board exposes active profile/layer, base lighting, actuation mode, polling rate (`0x84`), debounce (`0x91`), sleep timer (`0x92`), wireless battery %, firmware versions, and live key travel for read-back. Per-key actuation, per-key RGB, keybindings, and macros are write-only in firmware, so Studio saves them locally in browser `localStorage` or `%AppData%\GMMK3-HE-Studio\profiles.json`.
 - No firmware flashing here.
 
 ## HID notes (`UsagePage 0xFFFF`)
@@ -74,12 +83,12 @@ Config writes go over `Usage 0x02` as 65-byte Feature Reports (`ReportId = 0`). 
 - `0x1D` / `0x9D`: set (`mode=3`) or get actuation mode (`0` Comfort, `1` Sensitive, `2` Game, `3` Custom)
 - `0x1A` / `0x9A`: global/per-key actuation, Rapid Trigger, Mod-Tap, Toggle, DKS, clear HE (`0x9A` echoes request on `KBv103`)
 - `0x13` / `0x93`: keystroke remap including Rotary Knob (`EncoderUp`/`EncoderDown`/`EncoderClick` = `108`/`109`/`102` on 100%, `59`/`65`/`84` on 75% and 65%; `0x93` echoes request on `KBv103`)
-- `0x07`, `0x08` / `0x87`, `0x88`: base and side LED reports (`0..18` effect IDs; brightness capped at level `19` to avoid level `20` 71% drop; on `LEDv102`, `0x07` drives keys + sidelights + un-overridden badge while `0x08` persists to `0x88` without affecting physical sidelights)
-- `0x0C` (9 pages) + `0x51` (3 pages): per-key RGB colors and modes (Badge LED slots: `102` on 100%, `84` on 75%, `86` on 65%; slots `128..158` are ignored on `LEDv102`; `0x8C`/`0xD1` read-back unsupported)
+- `0x07`, `0x08` / `0x87`, `0x88`: base and side LED reports (`0..18` effect IDs; brightness capped at level `19` to avoid level `20` dimming bug on both `LEDv102` and `LEDv104`; `0x07` drives keys + sidelights + un-overridden badge while `0x08` persists to `0x88` without affecting physical sidelights)
+- `0x0C` (9 pages) + `0x51` (3 pages): per-key RGB colors and modes (Badge LED slots: `102` on 100%, `84` on 75%, `86` on 65%; slots `128..158` are ignored on `LEDv102`/`LEDv104`; `0x8C`/`0xD1` read-back unsupported)
 - `0x05` / `0x85`: active profile & layer
 - `0x1B`: live travel stream
 - `0x1C` / `0x1E`: calibration stages 1-4
-- `0x04` / `0x11`: polling rate and debounce (`0x84`/`0x91` echo request; polling rate read from USB `bInterval`)
+- `0x04` / `0x84` and `0x11` / `0x91`: set/get polling rate (`0..6` -> `8000..125 Hz`) and debounce (`0..4` -> `0..20 ms` in 5 ms steps; USB descriptor `bInterval` stays fixed at `1`)
 - `0x16`: onboard macro pages (up to 5 pages of 56 bytes per slot, slots `1..16`, bound via `0x13` keycode `[0x09, repeatType, slot, 0x00]`)
 - `0x12` / `0x92`: sleep / standby idle timer (uint16 LE seconds per link)
 - `0x83` (USB) / `0xF7` (2.4 GHz receiver): wireless battery percentage and charge state

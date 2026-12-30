@@ -701,6 +701,21 @@ void AssertEq<T>(T expected, T actual, string name)
     var floatRes = CoreImporter.ImportMacrosIntoData(floatMacrosJson, floatData);
     AssertEq(true, floatRes.Success, "CORE float macro timestamp import succeeds");
     AssertEq(55, floatRes.Data?.Macros[0].Events[0].DelayMs, "CORE float macro 65.8 - 10.5 truncates cleanly to 55ms");
+
+    AssertEq(15, floatData.Profiles[0].Layers[0].DebounceMs, "Default C# layer debounce is 15ms (fw step 3)");
+    byte[] pollGet = Protocol.BuildGetPollingRate();
+    AssertEq((byte)0x84, pollGet[1], "BuildGetPollingRate cmd=0x84");
+    AssertEq((byte)0x7B, pollGet[8], "BuildGetPollingRate checksum=0x7B");
+    AssertEq(1000, Protocol.ParsePollingRateResponse([0, 0x84, 0, 3, 0, 0, 0, 0, 0x7B]), "ParsePollingRateResponse 65B 1000Hz");
+    AssertEq(8000, Protocol.ParsePollingRateResponse([0x84, 0, 0, 0, 0, 0, 0, 0x7B]), "ParsePollingRateResponse 64B 8000Hz");
+    AssertEq((int?)null, Protocol.ParsePollingRateResponse([0x84, 0, 99, 0]), "ParsePollingRateResponse rejects invalid code");
+
+    byte[] debGet = Protocol.BuildGetDebounce();
+    AssertEq((byte)0x91, debGet[1], "BuildGetDebounce cmd=0x91");
+    AssertEq((byte)0x6E, debGet[8], "BuildGetDebounce checksum=0x6E");
+    AssertEq(15, Protocol.ParseDebounceResponse([0, 0x91, 0, 3, 0, 0, 0, 0, 0x6E]), "ParseDebounceResponse 65B 15ms");
+    AssertEq(0, Protocol.ParseDebounceResponse([0x91, 0, 0, 0, 0, 0, 0, 0x6E]), "ParseDebounceResponse 64B 0ms");
+    AssertEq((int?)null, Protocol.ParseDebounceResponse([0x91, 0, 9, 0]), "ParseDebounceResponse rejects invalid code");
 }
 
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");

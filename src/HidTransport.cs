@@ -527,7 +527,7 @@ public sealed class HidTransport : IDisposable
                 {
                     ProfileIndex = prof,
                     LayerIndex = layer,
-                    UsbPollingRateHz = usbPolling is not null ? (int)Math.Round(usbPolling.PollingRateHz) : null,
+                    UsbPollingRateHz = null,
                     PerKeyActuationReadable = false,
                     PerKeyLightingReadable = false,
                     SyncedAtMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
@@ -580,6 +580,32 @@ public sealed class HidTransport : IDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     _bus.Log($"Flash read 0x92 (Sleep Timer) skipped: {ex.Message}");
+                }
+
+                try
+                {
+                    SendFeatureNoLock(handle, Protocol.BuildGetPollingRate());
+                    await Task.Delay(150, ct);
+                    int? fwPoll = Protocol.ParsePollingRateResponse(GetFeatureNoLock(handle));
+                    if (fwPoll is int hz)
+                    {
+                        flash.UsbPollingRateHz = hz;
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _bus.Log($"Flash read 0x84 (Polling Rate) skipped: {ex.Message}");
+                }
+
+                try
+                {
+                    SendFeatureNoLock(handle, Protocol.BuildGetDebounce());
+                    await Task.Delay(150, ct);
+                    flash.DebounceMs = Protocol.ParseDebounceResponse(GetFeatureNoLock(handle));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _bus.Log($"Flash read 0x91 (Debounce) skipped: {ex.Message}");
                 }
 
                 status.FlashState = flash;

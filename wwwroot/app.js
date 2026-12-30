@@ -1266,19 +1266,26 @@
       const ledSummary = fl.baseLighting
         ? `${fl.baseLighting.effect} ${fl.baseLighting.color} (${fl.baseLighting.brightness}%)`
         : "n/a";
+      const pollSummary = fl.usbPollingRateHz != null ? `${fl.usbPollingRateHz}Hz` : "n/a";
+      const debSummary = fl.debounceMs != null ? `${fl.debounceMs}ms` : "n/a";
       const sleepSummary = fl.sleepTimer ? (fl.sleepTimer.enabled ? `${fl.sleepTimer.idleMinutes}m` : "Off") : "n/a";
-      pill.title = `Synced from onboard flash: ${slotTxt}, Actuation=${modeTxt}, Base LED=${ledSummary}, Sleep=${sleepSummary}. Per-key mm and per-key RGB are write-only on firmware.`;
+      pill.title = `Synced from onboard flash: ${slotTxt}, Actuation=${modeTxt}, Poll=${pollSummary}, Debounce=${debSummary}, Base LED=${ledSummary}, Sleep=${sleepSummary}. Per-key mm and per-key RGB are write-only on firmware.`;
     }
 
     if (s.connected) {
-      $("#hwPollingBadge").textContent = s.usbPolling ? `${s.usbPolling.pollingRateHz} Hz` : (s.connection === "Receiver" ? "2.4 GHz" : (isWebHid ? "WebHID" : "-- Hz"));
+      const activePollHz = fl?.usbPollingRateHz ?? s.usbPolling?.pollingRateHz ?? null;
+      $("#hwPollingBadge").textContent = activePollHz != null ? `${activePollHz} Hz` : (s.connection === "Receiver" ? "2.4 GHz" : (isWebHid ? "WebHID" : "-- Hz"));
       $("#hwPollingBadge").className = "mono badge-pill ok";
+      const flashPerfLine = (fl && (fl.usbPollingRateHz != null || fl.debounceMs != null))
+        ? `Onboard: ${fl.usbPollingRateHz != null ? `${fl.usbPollingRateHz} Hz` : "-- Hz"} polling · ${fl.debounceMs != null ? `${fl.debounceMs} ms` : "-- ms"} debounce`
+        : "";
       const lines = [
         `${s.model} (${s.vidPid || ""})`,
         `Firmware: ${[s.firmwareWired, s.firmwareRf, s.firmwareLed].filter(Boolean).join(" / ") || "Unknown"}`,
+        flashPerfLine,
         s.wireless ? `Link: ${s.connection === "Receiver" ? "2.4 GHz Wireless Receiver" : "USB Wired (Wireless Board)"}${s.battery ? ` · Battery ${s.battery.percent}% (${s.battery.state})` : ""}` : "",
         s.usbPolling
-          ? `USB: ${s.usbPolling.speed}, Port ${s.usbPolling.port}, bInterval=${s.usbPolling.bInterval} (${s.usbPolling.intervalMs} ms)`
+          ? `USB Bus: ${s.usbPolling.speed}, Port ${s.usbPolling.port}, bInterval=${s.usbPolling.bInterval} (bus max ${s.usbPolling.pollingRateHz} Hz)`
           : (isWebHid ? "Transport: Browser WebHID (65-byte vendor feature reports)" : "USB descriptor unavailable"),
         s.usbController ? `Host: ${s.usbController}` : ""
       ].filter(Boolean);
@@ -1300,7 +1307,7 @@
       warns.push("WebHID requires Chrome, Edge, Brave, or Opera. You can still preview layouts and effects, or grab the Windows exe from GitHub Releases.");
     }
     if (s.gloriousCoreRunning) warns.push("Close Glorious CORE so it does not conflict with HID writes.");
-    if (s.chipsetUsbWarning) warns.push("AMD Chipset USB (DEV_43F7) detected. Move the keyboard to a rear CPU-direct USB port.");
+    if (s.chipsetUsbWarning) warns.push("AMD Chipset USB (DEV_43F7) detected. If you see freezes, blinks, or stuck keys, try a different rear USB controller bank.");
     if (s.connected && fl && fl.actuationModeCode != null && fl.actuationModeCode !== 3) {
       warns.push(`Board is in built-in "${fl.actuationModeName}" actuation mode. Click Save Actuation to enable custom settings.`);
     }
@@ -2265,9 +2272,12 @@
 
   function renderPerformancePanel() {
     const l = curLayer();
-    $("#perfPolling").value = String(l.pollingRateHz || 1000);
-    $("#perfDebounce").value = String(l.debounceMs ?? 2);
-    $("#lblDebounce").textContent = `${l.debounceMs ?? 2} ms`;
+    const pollHz = l.pollingRateHz ?? 1000;
+    const rawDeb = l.debounceMs ?? 15;
+    const snapDeb = Math.round(Math.min(20, Math.max(0, rawDeb)) / 5) * 5;
+    $("#perfPolling").value = String(pollHz);
+    $("#perfDebounce").value = String(snapDeb);
+    $("#lblDebounce").textContent = snapDeb === 0 ? "0 ms (Off)" : `${snapDeb} ms`;
 
     const sl = state.data.sleepTimer || { enabled: false, idleMinutes: 5 };
     $("#perfSleepEnabled").checked = Boolean(sl.enabled);
@@ -3521,7 +3531,10 @@
     $("#btnCal3").onclick = () => runCal(3, "Starting full-press scan...");
     $("#btnCal4").onclick = () => runCal(4, "Saving calibration...");
 
-    $("#perfDebounce").oninput = (e) => { $("#lblDebounce").textContent = `${e.target.value} ms`; };
+    $("#perfDebounce").oninput = (e) => {
+      const v = Number(e.target.value);
+      $("#lblDebounce").textContent = v === 0 ? "0 ms (Off)" : `${v} ms`;
+    };
     $("#btnApplyDebounce").onclick = async () => {
       setBusy(true, "Applying debounce...");
       try {
@@ -3534,7 +3547,11 @@
           applyDebounce: true
         });
         toast(res.message, res.success ? "ok" : "err");
-        if (res.success) curLayer().debounceMs = Number($("#perfDebounce").value);
+        if (res.success) {
+          curLayer().debounceMs = Number($("#perfDebounce").value);
+          await refreshStatus(false, true);
+          renderPerformancePanel();
+        }
       } catch (e) { toast(e.message, "err"); }
       finally { setBusy(false); }
     };
@@ -3554,6 +3571,7 @@
         if (res.success) {
           curLayer().pollingRateHz = Number($("#perfPolling").value);
           await refreshStatus(false, true);
+          renderPerformancePanel();
         }
       } catch (e) { toast(e.message, "err"); }
       finally { setBusy(false); }

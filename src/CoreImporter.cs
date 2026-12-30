@@ -253,11 +253,11 @@ public static class CoreImporter
                 }
 
                 int fallbackPolling = 1000;
-                int fallbackDebounce = 2;
+                int fallbackDebounce = 15;
                 if (src.TryGetProperty("keyboardPerformanceRecord", out var perf) && perf.ValueKind == JsonValueKind.Object)
                 {
                     fallbackPolling = GetInt(perf, "pollingRate", 1000);
-                    fallbackDebounce = GetInt(perf, "inputLatency", 2);
+                    fallbackDebounce = GetInt(perf, "inputLatency", 15);
                 }
 
                 if (src.TryGetProperty("layers", out var layersEl) && layersEl.ValueKind == JsonValueKind.Object)

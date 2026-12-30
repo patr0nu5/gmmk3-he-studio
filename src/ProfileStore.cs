@@ -132,7 +132,7 @@ public sealed class ProfileStore
                 {
                     Index = l,
                     PollingRateHz = 1000,
-                    DebounceMs = 2,
+                    DebounceMs = 15,
                     Actuation = new ActuationConfig
                     {
                         DeadzoneMm = 3.7,

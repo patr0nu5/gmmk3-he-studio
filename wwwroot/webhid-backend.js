@@ -137,7 +137,7 @@
     async function sendFeatureNoLock(pkt65) {
       if (!featureDev) throw new Error("Keyboard not connected.");
       await ensureOpen(featureDev);
-      await featureDev.sendFeatureReport(0, pkt65.subarray(1));
+      await featureDev.sendFeatureReport(0, pkt65.slice(1));
     }
 
     async function getFeatureNoLock() {
@@ -301,7 +301,7 @@
           try {
             await ensureOpen(fdev);
             const readOne = async (op) => {
-              await fdev.sendFeatureReport(0, P.buildGetFwVersion(op).subarray(1));
+              await fdev.sendFeatureReport(0, P.buildGetFwVersion(op).slice(1));
               await sleep(120);
               const view = await fdev.receiveFeatureReport(0);
               return P.parseFwVersionResponse(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
@@ -445,6 +445,7 @@
               sideLighting: null,
               sleepTimer: null,
               usbPollingRateHz: null,
+              debounceMs: null,
               perKeyActuationReadable: false,
               perKeyLightingReadable: false,
               syncedAtMs: Date.now()
@@ -484,6 +485,22 @@
               flash.sleepTimer = P.parseSleepTimerResponse(await getFeatureNoLock(), connectedSpec?.connection);
             } catch (ex) {
               log(`Flash read 0x92 (Sleep Timer) skipped: ${ex.message}`);
+            }
+
+            try {
+              await sendFeatureNoLock(P.buildGetPollingRate());
+              await sleep(150);
+              flash.usbPollingRateHz = P.parsePollingRateResponse(await getFeatureNoLock());
+            } catch (ex) {
+              log(`Flash read 0x84 (Polling Rate) skipped: ${ex.message}`);
+            }
+
+            try {
+              await sendFeatureNoLock(P.buildGetDebounce());
+              await sleep(150);
+              flash.debounceMs = P.parseDebounceResponse(await getFeatureNoLock());
+            } catch (ex) {
+              log(`Flash read 0x91 (Debounce) skipped: ${ex.message}`);
             }
 
             status.flashState = flash;
@@ -838,7 +855,7 @@
 
         const perf = src.keyboardPerformanceRecord && typeof src.keyboardPerformanceRecord === "object" ? src.keyboardPerformanceRecord : {};
         const fallbackPoll = Number(perf.pollingRate ?? 1000);
-        const fallbackDeb = Number(perf.inputLatency ?? 2);
+        const fallbackDeb = Number(perf.inputLatency ?? 15);
         const layersObj = src.layers && typeof src.layers === "object" ? src.layers : {};
 
         for (let lIdx = 0; lIdx < 3; lIdx++) {
@@ -994,10 +1011,18 @@
           if (flash.sleepTimer) {
             data.sleepTimer = { ...flash.sleepTimer };
           }
+          if (flash.usbPollingRateHz != null && Object.prototype.hasOwnProperty.call(P.POLLING_RATE_MAP, flash.usbPollingRateHz)) {
+            data.profiles[p].layers[l].pollingRateHz = flash.usbPollingRateHz;
+          }
+          if (flash.debounceMs != null) {
+            data.profiles[p].layers[l].debounceMs = Math.min(20, Math.max(0, Math.trunc(flash.debounceMs)));
+          }
         });
         const parts = [`Slot P${(flash.profileIndex ?? 0) + 1}/L${(flash.layerIndex ?? 0) + 1}`];
         if (flash.actuationModeName) parts.push(`Actuation=${flash.actuationModeName}`);
         if (flash.baseLighting) parts.push(`LED=${flash.baseLighting.effect} ${flash.baseLighting.color} (${flash.baseLighting.brightness}%)`);
+        if (flash.usbPollingRateHz != null) parts.push(`Poll=${flash.usbPollingRateHz}Hz`);
+        if (flash.debounceMs != null) parts.push(`Debounce=${flash.debounceMs}ms`);
         if (flash.sleepTimer) parts.push(flash.sleepTimer.enabled ? `Sleep=${flash.sleepTimer.idleMinutes}m` : "Sleep=Off");
         if (status.battery) parts.push(`Battery=${status.battery.percent}%`);
         const summary = `Synced from onboard flash: ${parts.join(", ")}.`;
@@ -1080,28 +1105,34 @@
         const doBase = url.searchParams.get("perKeyOnly") !== "true";
         const doPerKey = url.searchParams.get("baseOnly") !== "true";
         const layout = connectedSpec ? connectedSpec.layout : "100";
+        const isWirelessLink = Boolean(connectedSpec && connectedSpec.connection === "Receiver");
+        const prePerKeyDelay = isWirelessLink ? P.PER_KEY_WIRELESS_INITIAL_DELAY_MS : P.PER_KEY_INITIAL_DELAY_MS;
+        const pkColorDelay = isWirelessLink ? P.PER_KEY_WIRELESS_COLOR_DELAY_MS : P.PER_KEY_COLOR_DELAY_MS;
+        const pkModeDelay = isWirelessLink ? P.PER_KEY_WIRELESS_MODE_DELAY_MS : P.PER_KEY_MODE_DELAY_MS;
         const steps = [];
+        const switchedProfile = lastHwProfile !== p;
 
-        if (lastHwProfile !== p) {
+        if (switchedProfile) {
           const l = Math.min(2, Math.max(0, prof.activeLayerIndex ?? 0));
-          steps.push([P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]);
+          steps.push([P.buildSetProfileIndex(p, l), (!doBase && doPerKey) ? prePerKeyDelay : P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]);
         }
 
         if (doBase) {
           const { mainLed, sideLed } = P.buildBaseLightingReports(prof.baseLighting);
           steps.push([mainLed, P.DEFAULT_DELAY_MS, `Base Lighting (${prof.baseLighting.effect} ${prof.baseLighting.color})`]);
-          steps.push([sideLed, P.DEFAULT_DELAY_MS, `Side LED Sync (${prof.baseLighting.effect} ${prof.baseLighting.color})`]);
+          steps.push([sideLed, doPerKey ? prePerKeyDelay : P.DEFAULT_DELAY_MS, `Side LED Sync (${prof.baseLighting.effect} ${prof.baseLighting.color})`]);
         }
         if (doPerKey) {
           const { colorPages, modePages } = P.buildPerKeyLightingReports(prof.perKeyLighting, layout);
           for (let i = 0; i < colorPages.length; i++) {
-            steps.push([colorPages[i], P.PER_KEY_COLOR_DELAY_MS, `Per-Key Color Page ${i + 1}/9`]);
+            steps.push([colorPages[i], pkColorDelay, `Per-Key Color Page ${i + 1}/9`]);
           }
           for (let i = 0; i < modePages.length; i++) {
-            steps.push([modePages[i], P.PER_KEY_MODE_DELAY_MS, `Per-Key Mode Page ${i + 1}/3`]);
+            const isLast = i === modePages.length - 1;
+            steps.push([modePages[i], isLast ? Math.max(pkModeDelay, P.DEFAULT_DELAY_MS) : pkModeDelay, `Per-Key Mode Page ${i + 1}/3`]);
           }
         }
-        const initDelay = doPerKey && !doBase ? P.PER_KEY_INITIAL_DELAY_MS : 0;
+        const initDelay = (doPerKey && !doBase && !switchedProfile) ? prePerKeyDelay : 0;
         const res = await executeBatch("Flash Lighting", steps, initDelay);
         if (res.success) lastHwProfile = p;
         return res;
@@ -1306,13 +1337,20 @@
           if (lastHwProfile !== p) {
             steps.push([P.buildSetProfileIndex(p, l), P.DEFAULT_DELAY_MS, `Activate Profile ${p + 1} / Layer ${l + 1}`]);
           }
+          const isWirelessLink = Boolean(connectedSpec && connectedSpec.connection === "Receiver");
+          const prePerKeyDelay = isWirelessLink ? P.PER_KEY_WIRELESS_INITIAL_DELAY_MS : P.PER_KEY_INITIAL_DELAY_MS;
+          const pkColorDelay = isWirelessLink ? P.PER_KEY_WIRELESS_COLOR_DELAY_MS : P.PER_KEY_COLOR_DELAY_MS;
+          const pkModeDelay = isWirelessLink ? P.PER_KEY_WIRELESS_MODE_DELAY_MS : P.PER_KEY_MODE_DELAY_MS;
           const stockBase = { effect: "NormallyOn", multicolor: false, color: "#E6EDF7", brightness: 75, speed: 50 };
           const { mainLed, sideLed } = P.buildBaseLightingReports(stockBase);
           steps.push([mainLed, P.DEFAULT_DELAY_MS, "Reset Base Lighting (Single Color #E6EDF7 75%)"]);
-          steps.push([sideLed, P.DEFAULT_DELAY_MS, "Reset Side Lighting"]);
+          steps.push([sideLed, prePerKeyDelay, "Reset Side Lighting"]);
           const { colorPages, modePages } = P.buildPerKeyLightingReports({ brightness: 100, keys: [] }, layout);
-          for (let i = 0; i < colorPages.length; i++) steps.push([colorPages[i], P.PER_KEY_COLOR_DELAY_MS, `Clear Per-Key Colors ${i + 1}/9`]);
-          for (let i = 0; i < modePages.length; i++) steps.push([modePages[i], P.PER_KEY_MODE_DELAY_MS, `Clear Per-Key Modes ${i + 1}/3`]);
+          for (let i = 0; i < colorPages.length; i++) steps.push([colorPages[i], pkColorDelay, `Clear Per-Key Colors ${i + 1}/9`]);
+          for (let i = 0; i < modePages.length; i++) {
+            const isLast = i === modePages.length - 1;
+            steps.push([modePages[i], isLast ? Math.max(pkModeDelay, P.DEFAULT_DELAY_MS) : pkModeDelay, `Clear Per-Key Modes ${i + 1}/3`]);
+          }
         }
         const res = await executeBatch(fullProfile ? `Safe Reset Profile ${p + 1}` : `Safe Reset P${p + 1}/L${l + 1}`, steps);
         if (res.success) {
@@ -1402,7 +1440,7 @@
         vizActive = false;
         detachInput();
         try {
-          featureDev.sendFeatureReport(0, P.buildVisualization(false).subarray(1)).catch(() => {});
+          featureDev.sendFeatureReport(0, P.buildVisualization(false).slice(1)).catch(() => {});
         } catch {}
         if (inputDev && inputDev !== featureDev && inputDev.opened) {
           try { inputDev.close().catch(() => {}); } catch {}

@@ -213,6 +213,20 @@ for (let id = 0; id <= 18; id++) {
   const am64 = P.parseActuationModeResponse(new Uint8Array([0x9D, 0x03, 0, 0, 0, 0, 0, 0x5F]));
   assertEq(3, am64.modeCode, "Parse 64B ActuationMode=3");
   assertEq("Custom", am64.modeName, "Parse 64B ActuationMode=Custom");
+
+  const pollGet = P.buildGetPollingRate();
+  assertEq(0x84, pollGet[1], "BuildGetPollingRate cmd=0x84");
+  assertEq(0x7B, pollGet[8], "BuildGetPollingRate checksum=0x7B");
+  assertEq(1000, P.parsePollingRateResponse(new Uint8Array([0, 0x84, 0, 3, 0, 0, 0, 0, 0x7B])), "Parse 65B 0x84 1000Hz");
+  assertEq(8000, P.parsePollingRateResponse(new Uint8Array([0x84, 0, 0, 0, 0, 0, 0, 0x7B])), "Parse 64B 0x84 8000Hz");
+  assertEq(null, P.parsePollingRateResponse(new Uint8Array([0x84, 0, 99, 0])), "Reject out-of-range 0x84 polling code");
+
+  const debGet = P.buildGetDebounce();
+  assertEq(0x91, debGet[1], "BuildGetDebounce cmd=0x91");
+  assertEq(0x6E, debGet[8], "BuildGetDebounce checksum=0x6E");
+  assertEq(15, P.parseDebounceResponse(new Uint8Array([0, 0x91, 0, 3, 0, 0, 0, 0, 0x6E])), "Parse 65B 0x91 15ms");
+  assertEq(0, P.parseDebounceResponse(new Uint8Array([0x91, 0, 0, 0, 0, 0, 0, 0x6E])), "Parse 64B 0x91 0ms");
+  assertEq(null, P.parseDebounceResponse(new Uint8Array([0x91, 0, 9, 0])), "Reject out-of-range 0x91 debounce code");
 }
 
 {
@@ -223,6 +237,7 @@ for (let id = 0; id <= 18; id++) {
 
   const def = P.createDefaultStudioData();
   assertEq(3, def.profiles.length, "Default JS data has 3 profiles");
+  assertEq(15, def.profiles[0].layers[0].debounceMs, "Default JS debounce is 15ms (fw step 3)");
   assertEq(2.0, def.profiles[0].layers[0].actuation.global.pressMm, "Default JS P1 global press is 2.0mm");
   assertEq(false, def.profiles[0].layers[0].actuation.global.rapidTrigger, "Default JS P1 RT is off");
   assertEq(0, def.profiles[0].layers[0].actuation.perKey.length, "Default JS P1 has 0 per-key actuation overrides");
@@ -247,6 +262,8 @@ for (let id = 0; id <= 18; id++) {
     open: async function () { this.opened = true; },
     close: async function () { this.opened = false; },
     sendFeatureReport: async (_id, data) => {
+      assertEq(0, data.byteOffset, "WebHID sendFeatureReport passes byteOffset=0 buffer");
+      assertEq(64, data.byteLength, "WebHID sendFeatureReport passes 64B payload");
       const copy = new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
       sentReports.push(copy);
       lastFeatureCmd = copy[0];
@@ -274,6 +291,10 @@ for (let id = 0; id <= 18; id++) {
         buf[0] = 0x9D; buf[1] = 3;
       } else if (lastFeatureCmd === 0x92) {
         buf[0] = 0x92; buf[9] = 0x2C; buf[10] = 0x01;
+      } else if (lastFeatureCmd === 0x84) {
+        buf[0] = 0x84; buf[1] = 1; buf[2] = 3;
+      } else if (lastFeatureCmd === 0x91) {
+        buf[0] = 0x91; buf[1] = 0; buf[2] = 3;
       }
       return new DataView(buf.buffer);
     }
@@ -471,6 +492,10 @@ for (let id = 0; id <= 18; id++) {
     assertEq(true, syncRes.status.flashState.sleepTimer && syncRes.status.flashState.sleepTimer.enabled, "WebHID sync reads 0x92 sleep timer enabled");
     assertEq(5, syncRes.status.flashState.sleepTimer && syncRes.status.flashState.sleepTimer.idleMinutes, "WebHID sync reads 0x92 sleep timer 5m");
     assertEq(5, syncRes.data.sleepTimer && syncRes.data.sleepTimer.idleMinutes, "WebHID sync saves sleep timer to data");
+    assertEq(1000, syncRes.status.flashState.usbPollingRateHz, "WebHID sync reads 0x84 polling rate 1000Hz");
+    assertEq(15, syncRes.status.flashState.debounceMs, "WebHID sync reads 0x91 debounce 15ms");
+    assertEq(1000, syncRes.data.profiles[1].layers[2].pollingRateHz, "WebHID sync saves 0x84 polling rate to active layer");
+    assertEq(15, syncRes.data.profiles[1].layers[2].debounceMs, "WebHID sync saves 0x91 debounce to active layer");
 
     assertEq(66, P.SUPPORTED_DEVICES.length, "JS has all 66 supported VID:PIDs across 18 models");
     const iso100 = P.getPhysicalKeyMap("100-iso");

@@ -92,6 +92,9 @@
   const PER_KEY_INITIAL_DELAY_MS = 750;
   const PER_KEY_COLOR_DELAY_MS = 150;
   const PER_KEY_MODE_DELAY_MS = 100;
+  const PER_KEY_WIRELESS_INITIAL_DELAY_MS = 2000;
+  const PER_KEY_WIRELESS_COLOR_DELAY_MS = 350;
+  const PER_KEY_WIRELESS_MODE_DELAY_MS = 350;
   const COMPLEX_KEYSTROKE_DELAY_MS = 650;
   const DKS_KEYSTROKE_DELAY_MS = 750;
 
@@ -327,6 +330,16 @@
     500: 4,
     250: 5,
     125: 6
+  };
+
+  const REVERSE_POLLING_RATE_MAP = {
+    0: 8000,
+    1: 4000,
+    2: 2000,
+    3: 1000,
+    4: 500,
+    5: 250,
+    6: 125
   };
 
   function clamp(v, lo, hi) {
@@ -737,6 +750,20 @@
     return pkt;
   }
 
+  function buildGetPollingRate() {
+    const pkt = new Uint8Array(REPORT_LENGTH);
+    pkt[1] = 0x84;
+    pkt[8] = calculateChecksum(pkt, 1, 7);
+    return pkt;
+  }
+
+  function parsePollingRateResponse(report) {
+    const offset = report.length >= 4 && report[0] === 0 && report[1] === 0x84 ? 1 : 0;
+    if (report.length < offset + 3 || report[offset] !== 0x84) return null;
+    const code = report[offset + 2];
+    return Object.prototype.hasOwnProperty.call(REVERSE_POLLING_RATE_MAP, code) ? REVERSE_POLLING_RATE_MAP[code] : null;
+  }
+
   function buildDebounce(debounceMs) {
     const clamped = clamp(debounceMs, 0, 20);
     const pkt = new Uint8Array(REPORT_LENGTH);
@@ -744,6 +771,21 @@
     pkt[3] = Math.round(clamped / 5.0);
     pkt[8] = calculateChecksum(pkt, 1, 7);
     return pkt;
+  }
+
+  function buildGetDebounce() {
+    const pkt = new Uint8Array(REPORT_LENGTH);
+    pkt[1] = 0x91;
+    pkt[8] = calculateChecksum(pkt, 1, 7);
+    return pkt;
+  }
+
+  function parseDebounceResponse(report) {
+    const offset = report.length >= 4 && report[0] === 0 && report[1] === 0x91 ? 1 : 0;
+    if (report.length < offset + 3 || report[offset] !== 0x91) return null;
+    const code = report[offset + 2];
+    if (code > 4) return null;
+    return code * 5;
   }
 
   function buildVisualization(enabled) {
@@ -891,7 +933,7 @@
         layers.push({
           index: l,
           pollingRateHz: 1000,
-          debounceMs: 2,
+          debounceMs: 15,
           actuation: {
             deadzoneMm: 3.7,
             global: { pressMm: 2.0, rapidTrigger: false, rtPressMm: 0.2, rtReleaseMm: 0.3 },
@@ -1012,7 +1054,7 @@
         const layer = prof.layers[l];
         layer.index = l;
         if (!Object.prototype.hasOwnProperty.call(POLLING_RATE_MAP, layer.pollingRateHz)) layer.pollingRateHz = 1000;
-        layer.debounceMs = clamp(Math.trunc(layer.debounceMs ?? 2), 0, 20);
+        layer.debounceMs = clamp(Math.trunc(layer.debounceMs ?? 15), 0, 20);
         layer.actuation = isPlainObj(layer.actuation) ? layer.actuation : {};
         layer.actuation.deadzoneMm = round1(layer.actuation.deadzoneMm, 3.7);
         layer.actuation.global = isPlainObj(layer.actuation.global) ? layer.actuation.global : {};
@@ -1124,6 +1166,9 @@
     PER_KEY_INITIAL_DELAY_MS,
     PER_KEY_COLOR_DELAY_MS,
     PER_KEY_MODE_DELAY_MS,
+    PER_KEY_WIRELESS_INITIAL_DELAY_MS,
+    PER_KEY_WIRELESS_COLOR_DELAY_MS,
+    PER_KEY_WIRELESS_MODE_DELAY_MS,
     COMPLEX_KEYSTROKE_DELAY_MS,
     DKS_KEYSTROKE_DELAY_MS,
     PHYSICAL_KEY_MAP_100,
@@ -1142,6 +1187,7 @@
     MULTICOLOR_ONLY_EFFECTS,
     ACTUATION_MODE_NAMES,
     POLLING_RATE_MAP,
+    REVERSE_POLLING_RATE_MAP,
     getRotaryKeyMap,
     isRotaryKey,
     getRemapPhysicalKey,
@@ -1178,7 +1224,11 @@
     buildDksMagnetism,
     buildClearHeKey,
     buildPollingRate,
+    buildGetPollingRate,
+    parsePollingRateResponse,
     buildDebounce,
+    buildGetDebounce,
+    parseDebounceResponse,
     buildVisualization,
     buildCalibration,
     buildGetSleepTimer,

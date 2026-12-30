@@ -3,21 +3,45 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GMMK 3 HE Studio</title>
-  <meta name="description" content="WebHID configurator and native Windows HID tool for Glorious GMMK 3 HE and PRO HE keyboards (100%, 75%, 65% ANSI &amp; ISO, Wired &amp; Wireless 2.4 GHz)." />
+  <title>GMMK 3 HE Studio - Open-Source Glorious CORE Alternative (WebHID)</title>
+  <meta name="description" content="Free open-source Glorious CORE alternative for all 18 Glorious GMMK 3 HE and PRO HE keyboards (100%, 75%, 65% ANSI &amp; ISO, Wired &amp; Wireless 2.4 GHz) in Chrome/Edge on Windows, Linux, and macOS. Configure actuation, Rapid Trigger, per-key RGB, Badge LED, knob rebinding, macros, sleep timer, and calibration." />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://patr0nu5.github.io/gmmk3-he-studio/" />
   <meta name="theme-color" content="#0b0d12" />
-  <meta property="og:title" content="GMMK 3 HE Studio" />
-  <meta property="og:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE (100%, 75%, 65% ANSI &amp; ISO, Wired &amp; Wireless): actuation, Rapid Trigger, RGB, Badge LED, knob, macros, and DKS." />
+  <meta property="og:title" content="GMMK 3 HE Studio - Open-Source Glorious CORE Alternative (WebHID)" />
+  <meta property="og:description" content="Zero-install WebHID configurator for all 18 Glorious GMMK 3 HE &amp; PRO HE keyboards (Windows, Linux, macOS): actuation, Rapid Trigger, RGB, working Badge LED, knob rebinding, macros, sleep timer, DKS, and switch calibration." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://patr0nu5.github.io/gmmk3-he-studio/" />
   <meta property="og:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
+  <meta property="og:image:alt" content="GMMK 3 HE Studio WebHID keyboard configurator interface" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="GMMK 3 HE Studio" />
-  <meta name="twitter:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE / PRO HE keyboards." />
+  <meta name="twitter:title" content="GMMK 3 HE Studio - Open-Source Glorious CORE Alternative" />
+  <meta name="twitter:description" content="Zero-install WebHID configurator for Glorious GMMK 3 HE &amp; PRO HE keyboards on Windows, Linux, and macOS." />
   <meta name="twitter:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=1.4.2" />
+  <link rel="stylesheet" href="styles.css?v=1.4.3" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "GMMK 3 HE Studio",
+    "alternateName": "GMMK 3 HE WebHID Configurator",
+    "description": "Open-source Glorious CORE alternative for all 18 Glorious GMMK 3 HE and PRO HE keyboards (100%, 75%, 65% ANSI and ISO, Wired and Wireless 2.4 GHz). Configure Hall Effect actuation, Rapid Trigger, RGB lighting, Badge LED, rotary knob bindings, onboard macros, sleep timer, DKS, and switch calibration via WebHID or native Windows exe.",
+    "url": "https://patr0nu5.github.io/gmmk3-he-studio/",
+    "downloadUrl": "https://github.com/patr0nu5/gmmk3-he-studio/releases",
+    "codeRepository": "https://github.com/patr0nu5/gmmk3-he-studio",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows, Linux, macOS, ChromeOS",
+    "license": "https://www.mozilla.org/en-US/MPL/2.0/",
+    "isAccessibleForFree": true,
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
 </head>
 <body>
   <header class="topbar">
@@ -659,8 +683,9 @@
             </select>
           </div>
           <div class="field">
-            <div class="row-between"><label>Input Debounce</label><span class="mono" id="lblDebounce">2 ms</span></div>
-            <input type="range" id="perfDebounce" min="0" max="20" step="1" value="2" />
+            <div class="row-between"><label>Input Debounce</label><span class="mono" id="lblDebounce">15 ms</span></div>
+            <input type="range" id="perfDebounce" min="0" max="20" step="5" value="15" />
+            <p class="hint">Firmware uses 5 ms steps (0, 5, 10, 15, 20 ms). Glorious CORE's 2 ms option sends 0 ms; 5 ms is the lowest non-zero hardware step.</p>
           </div>
           <div class="btn-row">
             <button class="btn btn-secondary btn-sm" id="btnApplyDebounce">Apply Debounce</button>
@@ -782,9 +807,17 @@
 
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="keyboard-layout.js?v=1.4.2"></script>
-  <script src="protocol.js?v=1.4.2"></script>
-  <script src="webhid-backend.js?v=1.4.2"></script>
-  <script src="app.js?v=1.4.2"></script>
+  <noscript>
+    <section style="max-width:720px;margin:24px auto;padding:16px;color:#e6edf7;font-family:sans-serif">
+      <h2>GMMK 3 HE Studio - Open-Source Glorious CORE Alternative</h2>
+      <p>Enable JavaScript in Chrome, Edge, Brave, or Opera to configure Glorious GMMK 3 HE and PRO HE keyboards (100%, 75%, 65% ANSI and ISO, Wired and Wireless 2.4 GHz) directly via WebHID on Windows, Linux, or macOS: Hall Effect actuation, Rapid Trigger, 19 RGB effects, Badge LED, rotary knob rebinding, onboard macros, sleep timer, DKS, and switch calibration.</p>
+      <p>Source code and standalone Windows download: <a href="https://github.com/patr0nu5/gmmk3-he-studio">github.com/patr0nu5/gmmk3-he-studio</a></p>
+    </section>
+  </noscript>
+
+  <script src="keyboard-layout.js?v=1.4.3"></script>
+  <script src="protocol.js?v=1.4.3"></script>
+  <script src="webhid-backend.js?v=1.4.3"></script>
+  <script src="app.js?v=1.4.3"></script>
 </body>
 </html>

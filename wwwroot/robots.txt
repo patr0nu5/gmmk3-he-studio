@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://patr0nu5.github.io/gmmk3-he-studio/sitemap.xml
