@@ -579,6 +579,16 @@ public static class CoreImporter
             "MouseScrollRight" => "MouseScrollRight",
             "Brightness_Increase" => "ScreenBrightnessUp",
             "Brightness_Decrease" => "ScreenBrightnessDown",
+            "Custom_Fnkey" => "Fn",
+            "Shortcuts_Fun_25" or "Email" => "ShortcutEmail",
+            "Shortcuts_Fun_26" or "Calculator" => "ShortcutCalculator",
+            "Shortcuts_Fun_27" or "Shortcuts_Fun_28" or "MyComputer" or "Explorer" => "ShortcutExplorer",
+            "Shortcuts_Fun_29" or "BrowserHome" => "BrowserHome",
+            "Shortcuts_Fun_30" or "BrowserRefresh" => "BrowserRefresh",
+            "Shortcuts_Fun_31" or "BrowserStop" => "BrowserStop",
+            "Shortcuts_Fun_32" or "BrowserBack" => "BrowserBack",
+            "Shortcuts_Fun_33" or "BrowserForward" => "BrowserForward",
+            "Shortcuts_Fun_34" or "BrowserSearch" => "BrowserSearch",
             _ => raw
         };
     }

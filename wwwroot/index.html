@@ -20,7 +20,7 @@
   <meta name="twitter:image" content="https://patr0nu5.github.io/gmmk3-he-studio/social-preview.png" />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=1.4.3" />
+  <link rel="stylesheet" href="styles.css?v=1.4.4" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -304,7 +304,7 @@
               <button class="btn btn-ghost btn-xs" id="btnClearPerKeyLed" hidden>Clear</button>
             </div>
           </div>
-          <p class="hint">Overrides individual keys and the Badge on top of Base. To give sidelights a separate color, set Base to that color and click Paint -> All below.</p>
+          <p class="hint">Overrides individual keys and the Badge on top of Base. Stock firmware links sidelights to Base, so for separate sidebar color &amp; brightness set Base for sidebars and paint all keys below.</p>
           <div class="brush-bar">
             <div class="seg-group">
               <button class="seg-btn active" id="btnBrushAdd">Paint</button>
@@ -327,6 +327,7 @@
               <span class="switch-track"></span>
             </label>
           </div>
+          <button class="btn btn-secondary btn-xs btn-full" id="btnPaintAllKeys" style="margin-top:8px" title="Paints every key with the brush color so Base controls sidebars independently">Two-Tone: Paint All Keys with Brush</button>
         </div>
 
         <div class="sticky-footer">
@@ -510,10 +511,11 @@
               </div>
             </div>
             <div class="btn-row">
-              <button class="btn btn-secondary btn-xs" id="btnMacroRecord">Record Keys</button>
+              <button class="btn btn-secondary btn-xs" id="btnMacroRecord">Record</button>
               <button class="btn btn-ghost btn-xs" id="btnMacroClearSteps">Clear Steps</button>
               <span class="mono muted small-txt" id="macroByteBudget">0 / 280 B</span>
             </div>
+            <div class="macro-mouse-pad" id="macroMousePad" hidden>Recording: press keys anywhere, or click here to record Left / Right / Middle / Back / Forward mouse clicks.</div>
             <div class="macro-add-row">
               <select id="macroAddKey" class="macro-key-select"></select>
               <select id="macroAddKind">
@@ -643,12 +645,13 @@
           <div class="card-head">
             <h2>Raw Polling Test</h2>
             <div class="head-right">
+              <span class="mono badge-pill" id="pollEstBadge">-- Hz</span>
               <button class="btn btn-primary btn-xs" id="btnPollStart">Start</button>
               <button class="btn btn-secondary btn-xs" id="btnPollStop" disabled>Stop</button>
               <button class="btn btn-ghost btn-xs" id="btnPollReset">Reset</button>
             </div>
           </div>
-          <p class="hint">Win32 WM_INPUT microsecond deltas. Start and mash keys for 5s.</p>
+          <p class="hint">Win32 WM_INPUT microsecond deltas (multi-key packet bursts coalesced). Start and mash keys for 5s.</p>
           <div class="poll-stats">
             <div class="stat-box"><span class="stat-lbl">Min</span><strong class="mono" id="pollMinMs">-- ms</strong></div>
             <div class="stat-box"><span class="stat-lbl">5th Pct</span><strong class="mono" id="pollP5Ms">-- ms</strong></div>
@@ -658,12 +661,24 @@
           <div class="poll-buckets mono" id="pollBuckets"></div>
         </div>
 
+        <div class="card" id="cardGhostController">
+          <div class="card-head">
+            <h2>Ghost Game Controller</h2>
+            <span class="mono badge-pill" id="ghostCtrlBadge">Checking...</span>
+          </div>
+          <p class="hint">GMMK 3 HE exposes a virtual HID game controller that can break real controllers or joysticks in some games. Disabling it only affects that virtual gamepad interface (requires Windows UAC prompt).</p>
+          <div class="btn-row">
+            <button class="btn btn-secondary btn-xs" id="btnGhostCtrlToggle" disabled>Disable Ghost Controller</button>
+            <button class="btn btn-ghost btn-xs" id="btnGhostCtrlRefresh">Refresh</button>
+          </div>
+        </div>
+
         <div class="card" id="cardWebHidDesktopNote" hidden>
           <div class="card-head">
             <h2>Desktop Extras</h2>
             <span class="mono badge-pill">Windows</span>
           </div>
-          <p class="hint">Win32 WM_INPUT 8000 Hz polling meter, USB bInterval probe, and 1-click Glorious CORE import are available in the standalone Windows exe on <a class="inline-link" href="https://github.com/patr0nu5/gmmk3-he-studio/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
+          <p class="hint">Win32 WM_INPUT 8000 Hz polling meter, Ghost Game Controller toggle, USB bInterval probe, and 1-click Glorious CORE import are available in the standalone Windows exe on <a class="inline-link" href="https://github.com/patr0nu5/gmmk3-he-studio/releases" target="_blank" rel="noopener">GitHub Releases</a>.</p>
         </div>
 
         <div class="card">
@@ -815,9 +830,9 @@
     </section>
   </noscript>
 
-  <script src="keyboard-layout.js?v=1.4.3"></script>
-  <script src="protocol.js?v=1.4.3"></script>
-  <script src="webhid-backend.js?v=1.4.3"></script>
-  <script src="app.js?v=1.4.3"></script>
+  <script src="keyboard-layout.js?v=1.4.4"></script>
+  <script src="protocol.js?v=1.4.4"></script>
+  <script src="webhid-backend.js?v=1.4.4"></script>
+  <script src="app.js?v=1.4.4"></script>
 </body>
 </html>

@@ -16,6 +16,8 @@ public sealed class RawInputMonitor : IDisposable
     private const uint RIM_TYPEKEYBOARD = 1;
     private const uint RIDEV_INPUTSINK = 0x00000100;
     private const uint RIDEV_REMOVE = 0x00000001;
+    private const uint PM_NOREMOVE = 0x0000;
+    private const int RawInputBufferSize = 512;
 
     private const int MaxStoredDeltas = 4096;
     private readonly EventBus _bus;
@@ -30,6 +32,7 @@ public sealed class RawInputMonitor : IDisposable
     private volatile bool _active;
     private long _lastTimestamp;
     private long _lastBroadcastMs;
+    private bool _skipNextDelta;
     private int _totalEvents;
     private int _filteredEvents;
     private double? _minDeltaMs;
@@ -141,6 +144,9 @@ public sealed class RawInputMonitor : IDisposable
     private static extern int GetMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
 
     [DllImport("user32.dll")]
+    private static extern bool PeekMessage(out MSG lpMsg, IntPtr hWnd, uint wMsgFilterMin, uint wMsgFilterMax, uint wRemoveMsg);
+
+    [DllImport("user32.dll")]
     private static extern bool TranslateMessage(ref MSG lpMsg);
 
     [DllImport("user32.dll")]
@@ -186,7 +192,8 @@ public sealed class RawInputMonitor : IDisposable
 
             _msgThread = new Thread(() =>
             {
-                WndProcDelegate wndProc = WndProc;
+                IntPtr rawBuf = IntPtr.Zero;
+                WndProcDelegate wndProc = (h, m, w, l) => HandleWndProc(h, m, w, l, rawBuf);
                 try
                 {
                     _msgThreadId = GetCurrentThreadId();
@@ -237,14 +244,26 @@ public sealed class RawInputMonitor : IDisposable
                         return;
                     }
 
+                    rawBuf = Marshal.AllocHGlobal(RawInputBufferSize);
                     ready.Set();
 
-                    if (!Volatile.Read(ref aborted))
+                    try
                     {
-                        while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0) > 0)
+                        if (!Volatile.Read(ref aborted))
                         {
-                            TranslateMessage(ref msg);
-                            DispatchMessage(ref msg);
+                            while (GetMessage(out MSG msg, IntPtr.Zero, 0, 0) > 0)
+                            {
+                                TranslateMessage(ref msg);
+                                DispatchMessage(ref msg);
+                            }
+                        }
+                    }
+                    finally
+                    {
+                        if (rawBuf != IntPtr.Zero)
+                        {
+                            Marshal.FreeHGlobal(rawBuf);
+                            rawBuf = IntPtr.Zero;
                         }
                     }
 
@@ -262,6 +281,7 @@ public sealed class RawInputMonitor : IDisposable
             })
             {
                 IsBackground = true,
+                Priority = ThreadPriority.AboveNormal,
                 Name = "RawInputPollingMonitor"
             };
             _msgThread.Start();
@@ -329,6 +349,7 @@ public sealed class RawInputMonitor : IDisposable
     private void ResetNoLock()
     {
         _lastTimestamp = 0;
+        _skipNextDelta = false;
         _totalEvents = 0;
         _filteredEvents = 0;
         _minDeltaMs = null;
@@ -356,32 +377,34 @@ public sealed class RawInputMonitor : IDisposable
         });
     }
 
-    private IntPtr WndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
+    private IntPtr HandleWndProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam, IntPtr rawBuf)
     {
         if (msg == WM_INPUT)
         {
             long now = Stopwatch.GetTimestamp();
+            bool moreQueued = PeekMessage(out _, IntPtr.Zero, WM_INPUT, WM_INPUT, PM_NOREMOVE);
+            bool matchedTarget = false;
             uint size = 0;
             uint hdrSize = (uint)Marshal.SizeOf<RAWINPUTHEADER>();
             uint rawKbSize = (uint)Marshal.SizeOf<RAWINPUT>();
             GetRawInputData(lParam, RID_INPUT, IntPtr.Zero, ref size, hdrSize);
-            if (size >= hdrSize && size <= 512)
+            if (size >= hdrSize && size <= RawInputBufferSize && rawBuf != IntPtr.Zero)
             {
-                IntPtr mem = Marshal.AllocHGlobal((int)size);
-                try
+                if (GetRawInputData(lParam, RID_INPUT, rawBuf, ref size, hdrSize) == size)
                 {
-                    if (GetRawInputData(lParam, RID_INPUT, mem, ref size, hdrSize) == size)
+                    var hdr = Marshal.PtrToStructure<RAWINPUTHEADER>(rawBuf);
+                    if (hdr.dwType == RIM_TYPEKEYBOARD && size >= rawKbSize && IsTargetKeyboard(hdr.hDevice))
                     {
-                        var hdr = Marshal.PtrToStructure<RAWINPUTHEADER>(mem);
-                        if (hdr.dwType == RIM_TYPEKEYBOARD && size >= rawKbSize && IsTargetKeyboard(hdr.hDevice))
-                        {
-                            RecordEvent(now);
-                        }
+                        matchedTarget = true;
+                        RecordTimestamp(now, Stopwatch.Frequency, moreQueued);
                     }
                 }
-                finally
+            }
+            if (!matchedTarget)
+            {
+                lock (_gate)
                 {
-                    Marshal.FreeHGlobal(mem);
+                    _skipNextDelta = false;
                 }
             }
             return IntPtr.Zero;
@@ -389,38 +412,48 @@ public sealed class RawInputMonitor : IDisposable
         return DefWindowProc(hWnd, msg, wParam, lParam);
     }
 
-    private void RecordEvent(long now)
+    internal void RecordTimestamp(long now, long ticksPerSecond, bool moreQueued)
     {
         (bool Active, int Total, int Filtered, double? Min, double[] Sub20, Dictionary<string, int> Buckets, List<double> Recent)? copy = null;
         lock (_gate)
         {
             _totalEvents++;
-            if (_lastTimestamp != 0)
+            bool coalesced = _skipNextDelta;
+            _skipNextDelta = moreQueued;
+
+            if (!coalesced)
             {
-                double deltaMs = (now - _lastTimestamp) * 1000.0 / Stopwatch.Frequency;
-                if (deltaMs >= 0.05)
+                if (_lastTimestamp != 0)
                 {
-                    _filteredEvents++;
-                    if (_minDeltaMs is null || deltaMs < _minDeltaMs.Value) _minDeltaMs = deltaMs;
-                    if (deltaMs <= 20.0)
+                    double deltaMs = (now - _lastTimestamp) * 1000.0 / ticksPerSecond;
+                    if (deltaMs >= 0.05)
                     {
-                        _sub20MsDeltas.Enqueue(deltaMs);
-                        while (_sub20MsDeltas.Count > MaxStoredDeltas) _sub20MsDeltas.Dequeue();
+                        _filteredEvents++;
+                        if (_minDeltaMs is null || deltaMs < _minDeltaMs.Value) _minDeltaMs = deltaMs;
+                        if (deltaMs <= 20.0)
+                        {
+                            _sub20MsDeltas.Enqueue(deltaMs);
+                            while (_sub20MsDeltas.Count > MaxStoredDeltas) _sub20MsDeltas.Dequeue();
+                        }
+
+                        string bucket = deltaMs <= 0.18 ? "<=0.18ms (8k)"
+                            : deltaMs <= 0.35 ? "0.18-0.35ms (4k)"
+                            : deltaMs <= 0.65 ? "0.35-0.65ms (2k)"
+                            : deltaMs <= 1.30 ? "0.65-1.30ms (1k)"
+                            : deltaMs <= 4.00 ? "1.30-4.00ms"
+                            : ">4.00ms";
+                        _buckets[bucket]++;
+
+                        _recentDeltas.Enqueue(Math.Round(deltaMs, 3));
+                        while (_recentDeltas.Count > 24) _recentDeltas.Dequeue();
+                        _lastTimestamp = now;
                     }
-
-                    string bucket = deltaMs <= 0.18 ? "<=0.18ms (8k)"
-                        : deltaMs <= 0.35 ? "0.18-0.35ms (4k)"
-                        : deltaMs <= 0.65 ? "0.35-0.65ms (2k)"
-                        : deltaMs <= 1.30 ? "0.65-1.30ms (1k)"
-                        : deltaMs <= 4.00 ? "1.30-4.00ms"
-                        : ">4.00ms";
-                    _buckets[bucket]++;
-
-                    _recentDeltas.Enqueue(Math.Round(deltaMs, 3));
-                    while (_recentDeltas.Count > 24) _recentDeltas.Dequeue();
+                }
+                else
+                {
+                    _lastTimestamp = now;
                 }
             }
-            _lastTimestamp = now;
 
             long ms = Environment.TickCount64;
             if (ms - _lastBroadcastMs >= 100)

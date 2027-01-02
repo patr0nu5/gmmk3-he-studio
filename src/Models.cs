@@ -332,3 +332,23 @@ public sealed class HardwareProbeResultDto
     public List<HidProbeDeviceDto> Devices { get; set; } = [];
     public string IssueMarkdown { get; set; } = "";
 }
+
+public sealed class GhostControllerDeviceDto
+{
+    public string InstanceId { get; set; } = "";
+    public bool Disabled { get; set; }
+}
+
+public sealed class GhostControllerStatusDto
+{
+    public bool Success { get; set; }
+    public bool Found { get; set; }
+    public bool Disabled { get; set; }
+    public string Message { get; set; } = "";
+    public List<GhostControllerDeviceDto> Devices { get; set; } = [];
+}
+
+public sealed class GhostControllerToggleRequest
+{
+    public bool Enable { get; set; }
+}

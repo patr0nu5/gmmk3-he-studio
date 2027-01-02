@@ -227,7 +227,17 @@
     LayerCycleUp: [8, 0, 4, 0],
     LayerCycleDown: [8, 0, 3, 0],
     LedBrightnessUp: [13, 2, 1, 0],
-    LedBrightnessDown: [13, 2, 2, 0]
+    LedBrightnessDown: [13, 2, 2, 0],
+    Fn: [10, 1, 1, 0],
+    ShortcutEmail: [3, 0, 138, 1],
+    ShortcutCalculator: [3, 0, 146, 1],
+    ShortcutExplorer: [3, 0, 148, 1],
+    BrowserHome: [3, 0, 35, 2],
+    BrowserRefresh: [3, 0, 39, 2],
+    BrowserStop: [3, 0, 38, 2],
+    BrowserBack: [3, 0, 36, 2],
+    BrowserForward: [3, 0, 37, 2],
+    BrowserSearch: [3, 0, 33, 2]
   };
 
   const ROTARY_KEY_MAP_100 = { EncoderUp: 108, EncoderDown: 109, EncoderClick: 102 };

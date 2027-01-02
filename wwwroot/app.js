@@ -164,7 +164,8 @@
     selectedSlot: null,
     recording: false,
     lastTs: 0,
-    didPushHistory: false
+    didPushHistory: false,
+    mouseDownButtons: new Set()
   };
 
   const KNOB_PRESETS = {
@@ -207,7 +208,17 @@
     LayerCycleUp: "L+",
     LayerCycleDown: "L-",
     LedBrightnessUp: "LED+",
-    LedBrightnessDown: "LED-"
+    LedBrightnessDown: "LED-",
+    Fn: "FN",
+    ShortcutEmail: "MAIL",
+    ShortcutCalculator: "CALC",
+    ShortcutExplorer: "FILE",
+    BrowserHome: "HOME",
+    BrowserBack: "BACK",
+    BrowserForward: "FWD",
+    BrowserRefresh: "REFR",
+    BrowserStop: "BSTOP",
+    BrowserSearch: "SRCH"
   };
 
   function shortKeyTag(id) {
@@ -1137,6 +1148,7 @@
       if (b.id !== "btnToggleLog" && b.id !== "btnClearLog" && b.id !== "btnCloseLog" && b.id !== "modalClose") {
         if (b.dataset.layout && state.status?.connected) b.disabled = true;
         else if (b.id === "btnWebHidConnect" && state.status?.webHidSupported === false) b.disabled = true;
+        else if (b.id === "btnGhostCtrlToggle" && !state.lastGhostCtrl?.found) b.disabled = true;
         else b.disabled = busy;
       }
     });
@@ -1150,6 +1162,7 @@
       $("#progressText").textContent = label || "Working...";
     } else {
       if (state.lastPollStats) renderPollingStats(state.lastPollStats);
+      if (state.lastGhostCtrl) renderGhostControllerStatus(state.lastGhostCtrl);
       updateUndoRedoButtons();
       renderCalibrationPanel();
       if (state.data) renderMacroPanel();
@@ -1218,6 +1231,8 @@
     }
     const rawCard = $("#cardRawPolling");
     if (rawCard) rawCard.hidden = isWebHid;
+    const ghostCard = $("#cardGhostController");
+    if (ghostCard) ghostCard.hidden = isWebHid;
     const desktopNote = $("#cardWebHidDesktopNote");
     if (desktopNote) desktopNote.hidden = !isWebHid;
 
@@ -1990,11 +2005,14 @@
     macroUi.recording = false;
     macroUi.lastTs = 0;
     macroUi.didPushHistory = false;
+    macroUi.mouseDownButtons.clear();
     const btn = $("#btnMacroRecord");
     if (btn) {
-      btn.textContent = "Record Keys";
+      btn.textContent = "Record";
       btn.classList.remove("btn-rec-active");
     }
+    const pad = $("#macroMousePad");
+    if (pad) pad.hidden = true;
   }
 
   function markMacroDirtyIfBound(slot) {
@@ -2045,12 +2063,14 @@
     budgetEl.style.color = bytes > 280 ? "#f87171" : "";
 
     const recBtn = $("#btnMacroRecord");
-    recBtn.textContent = macroUi.recording ? "Stop Recording" : "Record Keys";
+    recBtn.textContent = macroUi.recording ? "Stop Recording" : "Record";
     recBtn.classList.toggle("btn-rec-active", macroUi.recording);
+    const mousePad = $("#macroMousePad");
+    if (mousePad) mousePad.hidden = !macroUi.recording;
 
     const evList = $("#macroEventsList");
     if (m.events.length === 0) {
-      evList.innerHTML = `<div class="hint">No steps yet. Click Record Keys or add steps above.</div>`;
+      evList.innerHTML = `<div class="hint">No steps yet. Click Record or add steps above.</div>`;
     } else {
       evList.innerHTML = m.events.map((ev, idx) =>
         `<div class="macro-ev-row" data-idx="${idx}">` +
@@ -2313,6 +2333,11 @@
     $("#pollP5Ms").textContent = st.p5DeltaMs != null ? `${st.p5DeltaMs.toFixed(3)} ms` : "-- ms";
     $("#pollPeakHz").textContent = st.peakHz != null ? `${st.peakHz} Hz` : "-- Hz";
     $("#pollCount").textContent = `${st.filteredEvents} (${st.totalEvents})`;
+    const estBadge = $("#pollEstBadge");
+    if (estBadge) {
+      estBadge.textContent = st.estimatedRateHz != null ? `~${st.estimatedRateHz} Hz` : "-- Hz";
+      estBadge.className = `mono badge-pill ${st.estimatedRateHz != null ? "ok" : ""}`;
+    }
 
     const buckets = st.buckets || {};
     const maxLog = Math.log10(Math.max(1, ...Object.values(buckets)) + 1);
@@ -2660,13 +2685,18 @@
       }
     });
 
-    const recordMacroKey = (e, isPress) => {
-      const tag = e.target && e.target.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
+    const MOUSE_BUTTON_TO_KEY = {
+      0: "MouseLeft",
+      1: "MouseMiddle",
+      2: "MouseRight",
+      3: "MouseBack",
+      4: "MouseForward"
+    };
+
+    const recordMacroInput = (keyId, isPress) => {
       const P = window.GMMK3_PROTOCOL;
       const m = getSelectedMacro();
-      if (!m || !P || !Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, e.code) || e.code === "None") return false;
-      e.preventDefault();
+      if (!m || !P || !Object.prototype.hasOwnProperty.call(P.HID_KEY_CODE_MAP, keyId) || keyId === "None") return false;
       const now = performance.now();
       const prev = m.events.length > 0 ? m.events[m.events.length - 1] : null;
       const nextPrevDelay = (prev && macroUi.lastTs > 0) ? Math.min(65535, Math.max(1, Math.round(now - macroUi.lastTs))) : null;
@@ -2683,13 +2713,49 @@
         macroUi.didPushHistory = true;
       }
       if (prev && nextPrevDelay !== null) prev.delayMs = nextPrevDelay;
-      m.events.push({ key: e.code, press: isPress, delayMs: 20 });
+      m.events.push({ key: keyId, press: isPress, delayMs: 20 });
       macroUi.lastTs = now;
       markMacroDirtyIfBound(m.slot);
       saveLocalOnly().catch(() => {});
       renderMacroPanel();
       return true;
     };
+
+    const recordMacroKey = (e, isPress) => {
+      const tag = e.target && e.target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return false;
+      if (!recordMacroInput(e.code, isPress)) return false;
+      e.preventDefault();
+      return true;
+    };
+
+    const mousePadEl = $("#macroMousePad");
+    if (mousePadEl) {
+      mousePadEl.addEventListener("mousedown", (e) => {
+        if (!macroUi.recording || state.activeTab !== "keybindings") return;
+        const keyId = MOUSE_BUTTON_TO_KEY[e.button];
+        if (!keyId) return;
+        e.preventDefault();
+        macroUi.mouseDownButtons.add(e.button);
+        recordMacroInput(keyId, true);
+      });
+      mousePadEl.addEventListener("contextmenu", (e) => {
+        if (macroUi.recording && state.activeTab === "keybindings") e.preventDefault();
+      });
+      mousePadEl.addEventListener("auxclick", (e) => {
+        if (macroUi.recording && state.activeTab === "keybindings") e.preventDefault();
+      });
+    }
+
+    window.addEventListener("mouseup", (e) => {
+      if (!macroUi.mouseDownButtons.has(e.button)) return;
+      macroUi.mouseDownButtons.delete(e.button);
+      if (!macroUi.recording || state.activeTab !== "keybindings") return;
+      const keyId = MOUSE_BUTTON_TO_KEY[e.button];
+      if (!keyId) return;
+      e.preventDefault();
+      recordMacroInput(keyId, false);
+    });
 
     window.addEventListener("keyup", (e) => {
       if (macroUi.recording && state.activeTab === "keybindings") {
@@ -2999,6 +3065,18 @@
         renderToolbarAndQuickBar();
       };
     });
+
+    $("#btnPaintAllKeys").onclick = () => {
+      const keys = curBoard().keys.filter(k => !k.decor).map(k => k.id);
+      if (keys.length === 0) return;
+      state.brushMode = "paint";
+      pushHistory();
+      applyBrushToKeys(keys);
+      saveLocalOnly().catch(() => {});
+      renderLightingPanel();
+      renderToolbarAndQuickBar();
+      toast(`Painted all ${keys.length} keys ${state.brushColor}. Adjust Base above for separate sidebar color and brightness.`);
+    };
 
     $("#btnClearPerKeyLed").onclick = () => {
       if (curProfile().perKeyLighting.keys.length === 0) return;
@@ -3328,8 +3406,9 @@
         macroUi.recording = true;
         macroUi.lastTs = 0;
         macroUi.didPushHistory = false;
+        macroUi.mouseDownButtons.clear();
         renderMacroPanel();
-        toast("Recording keys... press keys to capture, then click Stop Recording.");
+        toast("Recording... press keys or click inside the mouse capture pad, then click Stop Recording.");
       }
     };
     $("#btnMacroClearSteps").onclick = () => {
@@ -3463,6 +3542,28 @@
       } catch (e) { toast(e.message, "err"); }
     };
 
+    const ghostBtn = $("#btnGhostCtrlToggle");
+    if (ghostBtn) {
+      ghostBtn.onclick = async () => {
+        if (webHid || state.busy) return;
+        const enable = ghostBtn.dataset.nextEnable === "true";
+        setBusy(true, enable ? "Enabling virtual game controller..." : "Disabling virtual game controller...");
+        try {
+          const res = await api.send("POST", "/api/windows/ghost-controller", { enable });
+          renderGhostControllerStatus(res);
+          toast(res.message, res.success ? "ok" : "err");
+        } catch (e) {
+          toast(e.message, "err");
+        } finally {
+          setBusy(false);
+        }
+      };
+    }
+    const ghostRefreshBtn = $("#btnGhostCtrlRefresh");
+    if (ghostRefreshBtn) {
+      ghostRefreshBtn.onclick = () => refreshGhostControllerStatus(true);
+    }
+
     $("#btnCalStart").onclick = startGuidedCalibration;
     $("#btnCalFinish").onclick = () => finishGuidedCalibration(false);
     $("#btnCalResetMap").onclick = resetCalHeatmap;
@@ -3556,7 +3657,7 @@
       finally { setBusy(false); }
     };
     $("#btnApplyPolling").onclick = async () => {
-      if (!confirm("Apply USB polling rate (0x04) now? Make sure the keyboard is on a rear CPU-direct USB port.")) return;
+      if (!confirm("Apply USB polling rate (0x04) now? If you see random disconnects at 4000-8000 Hz, try another rear motherboard USB port or 1000 Hz.")) return;
       setBusy(true, "Applying USB polling rate...");
       try {
         const res = await api.send("POST", "/api/apply/performance", {
@@ -3700,6 +3801,7 @@
       } else {
         refreshStatus(true, true);
       }
+      if (!webHid) refreshGhostControllerStatus(false);
     } else if (evt.type === "visualization_changed") {
       const on = Boolean(evt.rawValue);
       $("#toggleViz").checked = on;
@@ -3782,6 +3884,45 @@
     }
   }
 
+  function renderGhostControllerStatus(res) {
+    state.lastGhostCtrl = res;
+    const badge = $("#ghostCtrlBadge");
+    const btn = $("#btnGhostCtrlToggle");
+    if (!badge || !btn) return;
+    if (!res || !res.found) {
+      badge.textContent = "Not Detected";
+      badge.className = "mono badge-pill";
+      btn.disabled = true;
+      btn.textContent = "Disable Ghost Controller";
+      btn.dataset.nextEnable = "false";
+      return;
+    }
+    if (res.disabled) {
+      badge.textContent = "Disabled";
+      badge.className = "mono badge-pill ok";
+      btn.disabled = state.busy;
+      btn.textContent = "Re-Enable Ghost Controller";
+      btn.dataset.nextEnable = "true";
+    } else {
+      badge.textContent = "Active";
+      badge.className = "mono badge-pill warn";
+      btn.disabled = state.busy;
+      btn.textContent = "Disable Ghost Controller";
+      btn.dataset.nextEnable = "false";
+    }
+  }
+
+  async function refreshGhostControllerStatus(showToast = false) {
+    if (webHid) return;
+    try {
+      const res = await api.get("/api/windows/ghost-controller");
+      renderGhostControllerStatus(res);
+      if (showToast && res?.message) toast(res.message, res.success ? "ok" : "err");
+    } catch (e) {
+      if (showToast) toast(e.message, "err");
+    }
+  }
+
   async function boot() {
     await initTransportMode();
     initKeyboardGrid();
@@ -3800,6 +3941,7 @@
     renderStatus();
     renderAll();
     if (pollStats) renderPollingStats(pollStats);
+    if (!webHid) refreshGhostControllerStatus(false);
     if (syncRes.success) {
       toast(syncRes.message, "ok");
     }

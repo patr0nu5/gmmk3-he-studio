@@ -337,7 +337,17 @@ window.GMMK3_LAYOUTS = (() => {
     { id: "LayerCycleUp", label: "Board: Next Layer" },
     { id: "LayerCycleDown", label: "Board: Previous Layer" },
     { id: "LedBrightnessUp", label: "Board: LED Brightness +" },
-    { id: "LedBrightnessDown", label: "Board: LED Brightness -" }
+    { id: "LedBrightnessDown", label: "Board: LED Brightness -" },
+    { id: "Fn", label: "Board: Fn Key (Relocate)" },
+    { id: "ShortcutEmail", label: "OS: Email" },
+    { id: "ShortcutCalculator", label: "OS: Calculator" },
+    { id: "ShortcutExplorer", label: "OS: File Explorer" },
+    { id: "BrowserHome", label: "Browser: Home" },
+    { id: "BrowserBack", label: "Browser: Back" },
+    { id: "BrowserForward", label: "Browser: Forward" },
+    { id: "BrowserRefresh", label: "Browser: Refresh" },
+    { id: "BrowserStop", label: "Browser: Stop" },
+    { id: "BrowserSearch", label: "Browser: Search" }
   );
 
   const nonModifiableOutputKeys = new Set([
@@ -348,7 +358,11 @@ window.GMMK3_LAYOUTS = (() => {
     "MouseScrollUp", "MouseScrollDown", "MouseScrollLeft", "MouseScrollRight",
     "ScreenBrightnessUp", "ScreenBrightnessDown",
     "ProfileCycleUp", "ProfileCycleDown", "LayerCycleUp", "LayerCycleDown",
-    "LedBrightnessUp", "LedBrightnessDown"
+    "LedBrightnessUp", "LedBrightnessDown",
+    "Fn",
+    "ShortcutEmail", "ShortcutCalculator", "ShortcutExplorer",
+    "BrowserHome", "BrowserBack", "BrowserForward",
+    "BrowserRefresh", "BrowserStop", "BrowserSearch"
   ]);
 
   const modifiers = [

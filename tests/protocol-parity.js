@@ -577,6 +577,71 @@ for (let id = 0; id <= 18; id++) {
     assertEq(1, defFn[1], "JS Fn default keycode b1=1");
     assertEq(1, defFn[2], "JS Fn default keycode b2=1");
 
+    const encFn = P.encodeDeviceKeyCode("Fn");
+    assertEq(10, encFn[0], "JS relocatable Fn b0=10");
+    assertEq(1, encFn[1], "JS relocatable Fn b1=1");
+    assertEq(1, encFn[2], "JS relocatable Fn b2=1");
+    assertEq(0, encFn[3], "JS relocatable Fn b3=0");
+
+    const shortcutExpect = [
+      ["ShortcutEmail", [3, 0, 138, 1]],
+      ["ShortcutCalculator", [3, 0, 146, 1]],
+      ["ShortcutExplorer", [3, 0, 148, 1]],
+      ["BrowserHome", [3, 0, 35, 2]],
+      ["BrowserRefresh", [3, 0, 39, 2]],
+      ["BrowserStop", [3, 0, 38, 2]],
+      ["BrowserBack", [3, 0, 36, 2]],
+      ["BrowserForward", [3, 0, 37, 2]],
+      ["BrowserSearch", [3, 0, 33, 2]]
+    ];
+    for (const [k, exp] of shortcutExpect) {
+      assertEq(true, P.isValidOutputKey(k), `JS output key valid ${k}`);
+      const got = P.encodeDeviceKeyCode(k);
+      assertEq(exp[0], got[0], `JS ${k} b0`);
+      assertEq(exp[1], got[1], `JS ${k} b1`);
+      assertEq(exp[2], got[2], `JS ${k} b2`);
+      assertEq(exp[3], got[3], `JS ${k} b3`);
+    }
+
+    const mouseMacro = P.buildMacroReports({
+      slot: 3,
+      name: "MouseClick",
+      mode: "NoRepeat",
+      repeatCount: 1,
+      events: [
+        { key: "MouseLeft", press: true, delayMs: 25 },
+        { key: "MouseLeft", press: false, delayMs: 15 },
+        { key: "MouseRight", press: true, delayMs: 10 },
+        { key: "MouseRight", press: false, delayMs: 10 }
+      ]
+    });
+    assertEq(1, mouseMacro.length, "JS mouse macro 1 report");
+    assertEq(240, mouseMacro[0][11], "JS mouse macro MouseLeft=240");
+    assertEq(128 | 25, mouseMacro[0][12], "JS mouse macro MouseLeft down+25ms");
+    assertEq(240, mouseMacro[0][13], "JS mouse macro MouseLeft up code");
+    assertEq(15, mouseMacro[0][14], "JS mouse macro MouseLeft up+15ms");
+    assertEq(241, mouseMacro[0][15], "JS mouse macro MouseRight=241");
+
+    const scImp = await backend.send("POST", "/api/import", {
+      profiles: [{
+        order: 0,
+        layers: {
+          "0": {
+            keybindingData: {
+              boundKeys: [
+                { componentIdentifier: "CapsLock", target: { keyIdentifier: "Custom_Fnkey" } },
+                { componentIdentifier: "F1", target: { keyIdentifier: "Shortcuts_Fun_26" } },
+                { componentIdentifier: "F2", target: { keyIdentifier: "Shortcuts_Fun_32" } }
+              ]
+            }
+          }
+        }
+      }]
+    });
+    assertEq("Fn", scImp.profiles[0].layers[0].keybindings.remaps[0].targetKey, "WebHID CORE Custom_Fnkey -> Fn");
+    assertEq("ShortcutCalculator", scImp.profiles[0].layers[0].keybindings.remaps[1].targetKey, "WebHID CORE Shortcuts_Fun_26 -> ShortcutCalculator");
+    assertEq("BrowserBack", scImp.profiles[0].layers[0].keybindings.remaps[2].targetKey, "WebHID CORE Shortcuts_Fun_32 -> BrowserBack");
+
     await backend.send("POST", "/api/visualization", { enabled: true });
     receivedEvents.length = 0;
     for (const fn of hidEvents.disconnect) fn({ device: mockInDev });

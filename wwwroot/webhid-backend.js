@@ -799,7 +799,17 @@
           MOUSE_Fun_19: "MouseScrollUp", MouseScrollUp: "MouseScrollUp",
           MOUSE_Fun_20: "MouseScrollDown", MouseScrollDown: "MouseScrollDown",
           MouseScrollLeft: "MouseScrollLeft", MouseScrollRight: "MouseScrollRight",
-          Brightness_Increase: "ScreenBrightnessUp", Brightness_Decrease: "ScreenBrightnessDown"
+          Brightness_Increase: "ScreenBrightnessUp", Brightness_Decrease: "ScreenBrightnessDown",
+          Custom_Fnkey: "Fn",
+          Shortcuts_Fun_25: "ShortcutEmail", Email: "ShortcutEmail",
+          Shortcuts_Fun_26: "ShortcutCalculator", Calculator: "ShortcutCalculator",
+          Shortcuts_Fun_27: "ShortcutExplorer", Shortcuts_Fun_28: "ShortcutExplorer", MyComputer: "ShortcutExplorer", Explorer: "ShortcutExplorer",
+          Shortcuts_Fun_29: "BrowserHome", BrowserHome: "BrowserHome",
+          Shortcuts_Fun_30: "BrowserRefresh", BrowserRefresh: "BrowserRefresh",
+          Shortcuts_Fun_31: "BrowserStop", BrowserStop: "BrowserStop",
+          Shortcuts_Fun_32: "BrowserBack", BrowserBack: "BrowserBack",
+          Shortcuts_Fun_33: "BrowserForward", BrowserForward: "BrowserForward",
+          Shortcuts_Fun_34: "BrowserSearch", BrowserSearch: "BrowserSearch"
         };
         return Object.prototype.hasOwnProperty.call(aliases, raw) ? aliases[raw] : raw;
       };

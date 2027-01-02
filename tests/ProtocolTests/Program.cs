@@ -716,6 +716,118 @@ void AssertEq<T>(T expected, T actual, string name)
     AssertEq(15, Protocol.ParseDebounceResponse([0, 0x91, 0, 3, 0, 0, 0, 0, 0x6E]), "ParseDebounceResponse 65B 15ms");
     AssertEq(0, Protocol.ParseDebounceResponse([0x91, 0, 0, 0, 0, 0, 0, 0x6E]), "ParseDebounceResponse 64B 0ms");
     AssertEq((int?)null, Protocol.ParseDebounceResponse([0x91, 0, 9, 0]), "ParseDebounceResponse rejects invalid code");
+
+    byte[] encFn = Protocol.EncodeDeviceKeyCode("Fn");
+    AssertEq((byte)10, encFn[0], "Relocatable Fn b0=10");
+    AssertEq((byte)1, encFn[1], "Relocatable Fn b1=1");
+    AssertEq((byte)1, encFn[2], "Relocatable Fn b2=1");
+    AssertEq((byte)0, encFn[3], "Relocatable Fn b3=0");
+    AssertEq(true, Protocol.IsValidOutputKey("Fn"), "Fn is valid output key");
+
+    (string Key, byte[] Exp)[] coreShortcuts =
+    [
+        ("ShortcutEmail", [3, 0, 138, 1]),
+        ("ShortcutCalculator", [3, 0, 146, 1]),
+        ("ShortcutExplorer", [3, 0, 148, 1]),
+        ("BrowserHome", [3, 0, 35, 2]),
+        ("BrowserRefresh", [3, 0, 39, 2]),
+        ("BrowserStop", [3, 0, 38, 2]),
+        ("BrowserBack", [3, 0, 36, 2]),
+        ("BrowserForward", [3, 0, 37, 2]),
+        ("BrowserSearch", [3, 0, 33, 2])
+    ];
+    foreach (var (key, exp) in coreShortcuts)
+    {
+        AssertEq(true, Protocol.IsValidOutputKey(key), $"Output key valid {key}");
+        byte[] got = Protocol.EncodeDeviceKeyCode(key);
+        AssertEq(exp[0], got[0], $"{key} b0");
+        AssertEq(exp[1], got[1], $"{key} b1");
+        AssertEq(exp[2], got[2], $"{key} b2");
+        AssertEq(exp[3], got[3], $"{key} b3");
+    }
+
+    var mouseMacroReports = Protocol.BuildMacroReports(new MacroDefinition
+    {
+        Slot = 3,
+        Name = "MouseClick",
+        Mode = "NoRepeat",
+        RepeatCount = 1,
+        Events =
+        [
+            new MacroEvent { Key = "MouseLeft", Press = true, DelayMs = 25 },
+            new MacroEvent { Key = "MouseLeft", Press = false, DelayMs = 15 },
+            new MacroEvent { Key = "MouseRight", Press = true, DelayMs = 10 },
+            new MacroEvent { Key = "MouseRight", Press = false, DelayMs = 10 }
+        ]
+    });
+    AssertEq(1, mouseMacroReports.Count, "C# mouse macro 1 report");
+    AssertEq((byte)240, mouseMacroReports[0][11], "C# mouse macro MouseLeft=240");
+    AssertEq((byte)(128 | 25), mouseMacroReports[0][12], "C# mouse macro MouseLeft down+25ms");
+    AssertEq((byte)240, mouseMacroReports[0][13], "C# mouse macro MouseLeft up code");
+    AssertEq((byte)15, mouseMacroReports[0][14], "C# mouse macro MouseLeft up+15ms");
+    AssertEq((byte)241, mouseMacroReports[0][15], "C# mouse macro MouseRight=241");
+
+    string shortcutProfilesJson = """
+    {
+      "profiles": [{
+        "order": 0,
+        "layers": {
+          "0": {
+            "keybindingData": {
+              "boundKeys": [
+                { "componentIdentifier": "CapsLock", "target": { "keyIdentifier": "Custom_Fnkey" } },
+                { "componentIdentifier": "F1", "target": { "keyIdentifier": "Shortcuts_Fun_26" } },
+                { "componentIdentifier": "F2", "target": { "keyIdentifier": "Shortcuts_Fun_32" } }
+              ]
+            }
+          }
+        }
+      }]
+    }
+    """;
+    var scRes = CoreImporter.ImportFromJson(shortcutProfilesJson);
+    AssertEq(true, scRes.Success, "CORE Fn + shortcut import succeeds");
+    AssertEq("Fn", scRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[0].TargetKey, "CORE Custom_Fnkey -> Fn");
+    AssertEq("ShortcutCalculator", scRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[1].TargetKey, "CORE Shortcuts_Fun_26 -> ShortcutCalculator");
+    AssertEq("BrowserBack", scRes.Data?.Profiles[0].Layers[0].Keybindings.Remaps[2].TargetKey, "CORE Shortcuts_Fun_32 -> BrowserBack");
+
+    if (OperatingSystem.IsWindows())
+    {
+        const long TicksPerSec = 10_000_000;
+        const long TicksPerMs = 10_000;
+        using var mon125 = new RawInputMonitor(new EventBus());
+        long t = 100 * TicksPerMs;
+        for (int frame = 0; frame < 8; frame++)
+        {
+            long frameStart = t + frame * 8 * TicksPerMs;
+            mon125.RecordTimestamp(frameStart, TicksPerSec, moreQueued: true);
+            mon125.RecordTimestamp(frameStart + (long)(0.25 * TicksPerMs), TicksPerSec, moreQueued: true);
+            mon125.RecordTimestamp(frameStart + (long)(0.50 * TicksPerMs), TicksPerSec, moreQueued: false);
+        }
+        var s125 = mon125.GetSnapshot();
+        AssertEq(24, s125.TotalEvents, "125Hz multi-key burst counts all 24 raw events");
+        AssertEq(7, s125.FilteredEvents, "125Hz multi-key burst coalesces to 7 inter-frame deltas");
+        AssertEq(125, s125.EstimatedRateHz, "125Hz multi-key burst stays 125Hz (no 4k spike)");
+        AssertEq(8.0, s125.MinDeltaMs, "125Hz multi-key burst min delta stays 8.0ms");
+
+        using var mon4k = new RawInputMonitor(new EventBus());
+        for (int frame = 0; frame < 10; frame++)
+        {
+            mon4k.RecordTimestamp(t + (long)(frame * 0.25 * TicksPerMs), TicksPerSec, moreQueued: false);
+        }
+        var s4k = mon4k.GetSnapshot();
+        AssertEq(4000, s4k.EstimatedRateHz, "4000Hz distinct USB frames report 4000Hz");
+        AssertEq(0.25, s4k.MinDeltaMs, "4000Hz distinct USB frames min delta 0.25ms");
+
+        using var mon8k = new RawInputMonitor(new EventBus());
+        for (int frame = 0; frame < 10; frame++)
+        {
+            mon8k.RecordTimestamp(t + (long)(frame * 0.125 * TicksPerMs), TicksPerSec, moreQueued: false);
+        }
+        var s8k = mon8k.GetSnapshot();
+        AssertEq(8000, s8k.EstimatedRateHz, "8000Hz distinct USB frames report 8000Hz");
+        AssertEq(0.125, s8k.MinDeltaMs, "8000Hz distinct USB frames min delta 0.125ms");
+    }
 }
 
 Console.WriteLine($"ProtocolTests: {passed} passed, {failed} failed.");

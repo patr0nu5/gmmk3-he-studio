@@ -198,6 +198,9 @@ app.MapGet("/api/polling", (RawInputMonitor raw) => Results.Ok(raw.GetSnapshot()
 app.MapPost("/api/polling/start", (RawInputMonitor raw) => Results.Ok(raw.Start()));
 app.MapPost("/api/polling/stop", (RawInputMonitor raw) => Results.Ok(raw.Stop()));
 app.MapPost("/api/polling/reset", (RawInputMonitor raw) => Results.Ok(raw.Reset()));
+app.MapGet("/api/windows/ghost-controller", () => Results.Ok(GhostControllerFix.GetStatus()));
+app.MapPost("/api/windows/ghost-controller", (GhostControllerToggleRequest req, EventBus bus) =>
+    Results.Ok(GhostControllerFix.SetEnabled(req.Enable, bus)));
 
 app.MapGet("/api/profiles", (ProfileStore store) =>
 {

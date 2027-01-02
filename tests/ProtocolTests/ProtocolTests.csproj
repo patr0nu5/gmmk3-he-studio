@@ -10,5 +10,7 @@
     <Compile Include="..\..\src\Protocol.cs" Link="Protocol.cs" />
     <Compile Include="..\..\src\ProfileStore.cs" Link="ProfileStore.cs" />
     <Compile Include="..\..\src\CoreImporter.cs" Link="CoreImporter.cs" />
+    <Compile Include="..\..\src\EventBus.cs" Link="EventBus.cs" />
+    <Compile Include="..\..\src\RawInputMonitor.cs" Link="RawInputMonitor.cs" />
   </ItemGroup>
 </Project>
